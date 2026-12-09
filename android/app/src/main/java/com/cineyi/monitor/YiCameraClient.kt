@@ -93,6 +93,15 @@ class YiCameraClient(
         }
     }
 
+    fun resetViewfinder() {
+        if (token == 0) return
+        scope.launch {
+            sendJson(JSONObject().put("msg_id", 260).put("token", token))
+            delay(400)
+            sendJson(JSONObject().put("msg_id", 259).put("token", token))
+        }
+    }
+
     fun setResolution(preset: VideoPreset) {
         if (token == 0) return
         scope.launch {

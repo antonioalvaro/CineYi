@@ -188,15 +188,20 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                         val line = "RTSP err: $detail -> retry ($proto)"
                         logDebug(line)
                         statusText.text = line
-                        // Recreate player cleanly so a failed MediaCodec / stale SDP never gets stuck
+                        // Recreate player cleanly; if HEVC decoder got stale [10,0] SDP after rec, reset VF on camera!
                         releasePlayer()
                         mainHandler.removeCallbacks(startRtspRunnable)
-                        mainHandler.postDelayed({
-                            if (yiClient.isConnected) {
-                                initPlayer()
-                                startRtspStream()
-                            }
-                        }, 1000)
+                        if (detail.contains("Decoder init failed", ignoreCase = true) && !isRecording) {
+                            logDebug("Resetting camera VF (260->259) to flush stale HEVC SDP")
+                            yiClient.resetViewfinder()
+                        } else {
+                            mainHandler.postDelayed({
+                                if (yiClient.isConnected) {
+                                    initPlayer()
+                                    startRtspStream()
+                                }
+                            }, 1000)
+                        }
                     }
                 })
             }
