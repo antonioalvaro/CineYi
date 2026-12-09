@@ -1,6 +1,11 @@
 package com.cineyi.monitor
 
+import android.content.Context
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -42,6 +47,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var isRecording = false
     private var recSeconds = 0
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
+    private var useRtpTcp = false
+    private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val recTimerRunnable = object : Runnable {
         override fun run() {
@@ -94,8 +101,32 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
 
         yiClient.listener = this
+        bindToWifiNetwork()
         initPlayer()
-        yiClient.connect()
+        mainHandler.postDelayed({ yiClient.connect() }, 300)
+    }
+
+    private fun bindToWifiNetwork() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        // Immediately bind to any active Wi-Fi network (critical on MIUI/Android when Yi Wi-Fi has no internet)
+        @Suppress("DEPRECATION")
+        for (net in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(net)
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                cm.bindProcessToNetwork(net)
+                break
+            }
+        }
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                cm.bindProcessToNetwork(network)
+            }
+        }
+        wifiNetworkCallback = cb
+        try { cm.registerNetworkCallback(req, cb) } catch (_: Exception) {}
     }
 
     @OptIn(UnstableApi::class)
@@ -117,10 +148,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        statusText.text = "RTSP: ${error.errorCodeName} (retrying...)"
+                        val detail = error.cause?.message ?: error.errorCodeName
+                        useRtpTcp = !useRtpTcp
+                        val proto = if (useRtpTcp) "TCP" else "UDP"
+                        statusText.text = "RTSP err: $detail -> retry ($proto)"
                         mainHandler.postDelayed({
                             if (yiClient.isConnected) startRtspStream()
-                        }, 1200)
+                        }, 1000)
                     }
                 })
             }
@@ -130,7 +164,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun startRtspStream() {
         val exo = player ?: return
         val mediaSource = RtspMediaSource.Factory()
-            .setForceUseRtpTcp(false)
+            .setForceUseRtpTcp(useRtpTcp)
+            .setTimeoutMs(6000)
             .createMediaSource(MediaItem.fromUri("rtsp://192.168.42.1/live"))
         exo.setMediaSource(mediaSource)
         exo.prepare()
@@ -173,7 +208,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onRtspReady() {
         runOnUiThread {
             statusText.text = "LIVE • ${currentPreset.label}"
-            startRtspStream()
+            // Give Yi 4K+ RTSP server ~500ms after vf_start before DESCRIBE
+            mainHandler.postDelayed({ startRtspStream() }, 500)
         }
     }
 
@@ -234,6 +270,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacks(recTimerRunnable)
+        wifiNetworkCallback?.let {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
+        }
         yiClient.disconnect()
         player?.release()
         player = null
