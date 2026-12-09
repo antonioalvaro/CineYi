@@ -9,3 +9,11 @@ firmware/unpacked/
 *.log
 *.MP4
 *.mp4
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+
