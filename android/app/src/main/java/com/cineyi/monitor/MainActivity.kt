@@ -18,6 +18,7 @@ import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -26,6 +27,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
@@ -131,12 +133,23 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     @OptIn(UnstableApi::class)
     private fun initPlayer() {
+        // Ultra-low-latency live monitor settings:
+        // 1) Minimal buffer (0ms start, 50ms min, 100ms max)
+        // 2) Disable audio track so ExoPlayer never delays video frames waiting for A/V sync
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(150, 500, 100, 150)
+            .setBufferDurationsMs(50, 100, 0, 0)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+
+        val trackSelector = DefaultTrackSelector(this).apply {
+            parameters = buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
 
         player = ExoPlayer.Builder(this)
             .setLoadControl(loadControl)
+            .setTrackSelector(trackSelector)
             .build().also { exo ->
                 playerView.player = exo
                 exo.addListener(object : Player.Listener {
@@ -163,10 +176,22 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     @OptIn(UnstableApi::class)
     private fun startRtspStream() {
         val exo = player ?: return
+        val mediaItem = MediaItem.Builder()
+            .setUri("rtsp://192.168.42.1/live")
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(40)
+                    .setMinOffsetMs(0)
+                    .setMaxOffsetMs(150)
+                    .setMinPlaybackSpeed(1.0f)
+                    .setMaxPlaybackSpeed(1.25f)
+                    .build()
+            )
+            .build()
         val mediaSource = RtspMediaSource.Factory()
             .setForceUseRtpTcp(useRtpTcp)
             .setTimeoutMs(6000)
-            .createMediaSource(MediaItem.fromUri("rtsp://192.168.42.1/live"))
+            .createMediaSource(mediaItem)
         exo.setMediaSource(mediaSource)
         exo.prepare()
         exo.playWhenReady = true

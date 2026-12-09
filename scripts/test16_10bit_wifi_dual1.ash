@@ -358,3 +358,4 @@ t dsp cfg vdostrm10bit 1
 t app test record dual 0
 t app test record duals 1
 t app test record enctype 0 1
+t app test chg_res 22
