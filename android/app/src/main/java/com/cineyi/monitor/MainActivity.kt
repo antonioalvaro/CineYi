@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,25 +19,17 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IVLCVout
+import org.videolan.libvlc.util.VLCVideoLayout
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
-    private lateinit var playerView: PlayerView
+    private lateinit var vlcVideoLayout: VLCVideoLayout
     private lateinit var cropOverlay: CropOverlayView
     private lateinit var statusText: TextView
     private lateinit var batteryText: TextView
@@ -46,13 +39,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var btnReconnect: Button
 
     private val yiClient = YiCameraClient()
-    private var player: ExoPlayer? = null
+    private var libVlc: LibVLC? = null
+    private var mediaPlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isRecording = false
     private var recSeconds = 0
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
-    private var useRtpTcp = false
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val debugLog = ArrayDeque<String>()
 
@@ -78,14 +71,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
     }
 
-    @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
         hideSystemUI()
 
-        playerView = findViewById(R.id.playerView)
+        vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         cropOverlay = findViewById(R.id.cropOverlay)
         statusText = findViewById(R.id.statusText)
         batteryText = findViewById(R.id.batteryText)
@@ -93,9 +85,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnResolution = findViewById(R.id.btnResolution)
         btnCrop = findViewById(R.id.btnCrop)
         btnReconnect = findViewById(R.id.btnReconnect)
-
-        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        playerView.useController = false
 
         btnResolution.text = currentPreset.label
         btnCrop.text = cropOverlay.cropMode.label
@@ -125,13 +114,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         yiClient.listener = this
         bindToWifiNetwork()
-        initPlayer()
+        initVlc()
         mainHandler.postDelayed({ yiClient.connect() }, 300)
     }
 
     private fun bindToWifiNetwork() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        // Immediately bind to any active Wi-Fi network (critical on MIUI/Android when Yi Wi-Fi has no internet)
         @Suppress("DEPRECATION")
         for (net in cm.allNetworks) {
             val caps = cm.getNetworkCapabilities(net)
@@ -152,98 +140,76 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         try { cm.registerNetworkCallback(req, cb) } catch (_: Exception) {}
     }
 
-    @OptIn(UnstableApi::class)
-    private fun initPlayer() {
-        // Ultra-low-latency live monitor settings:
-        // 1) Minimal buffer (0ms start, 50ms min, 100ms max)
-        // 2) Disable audio track so ExoPlayer never delays video frames waiting for A/V sync
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(50, 100, 0, 0)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-
-        val trackSelector = DefaultTrackSelector(this).apply {
-            parameters = buildUponParameters()
-                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                .build()
-        }
-
-        player = ExoPlayer.Builder(this)
-            .setLoadControl(loadControl)
-            .setTrackSelector(trackSelector)
-            .build().also { exo ->
-                playerView.player = exo
-                exo.addListener(object : Player.Listener {
-                    override fun onVideoSizeChanged(videoSize: VideoSize) {
-                        if (videoSize.width > 0 && videoSize.height > 0) {
-                            cropOverlay.videoAspectRatio =
-                                (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+    private fun initVlc() {
+        val options = arrayListOf(
+            "--network-caching=80",
+            "--live-caching=80",
+            "--clock-jitter=0",
+            "--clock-synchro=0",
+            "--no-audio",
+            "--drop-late-frames",
+            "--skip-frames",
+            "--rtsp-frame-buffer-size=100000"
+        )
+        libVlc = LibVLC(this, options)
+        mediaPlayer = MediaPlayer(libVlc).apply {
+            attachViews(vlcVideoLayout, null, false, false)
+            videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+            vlcVout.addCallback(object : IVLCVout.Callback {
+                override fun onSurfacesCreated(vlcVout: IVLCVout?) {}
+                override fun onSurfacesDestroyed(vlcVout: IVLCVout?) {}
+            })
+            setEventListener { event ->
+                when (event.type) {
+                    MediaPlayer.Event.Vout -> {
+                        val track = currentVideoTrack
+                        if (track != null && track.width > 0 && track.height > 0) {
+                            runOnUiThread {
+                                cropOverlay.videoAspectRatio = track.width.toFloat() / track.height.toFloat()
+                                logDebug("VLC video: ${track.width}x${track.height}")
+                            }
                         }
                     }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        val detail = error.cause?.message ?: error.errorCodeName
-                        useRtpTcp = !useRtpTcp
-                        val proto = if (useRtpTcp) "TCP" else "UDP"
-                        val line = "RTSP err: $detail -> retry ($proto)"
-                        logDebug(line)
-                        statusText.text = line
-                        // Recreate player cleanly; if HEVC decoder got stale [10,0] SDP after rec, reset VF on camera!
-                        releasePlayer()
-                        mainHandler.removeCallbacks(startRtspRunnable)
-                        if (detail.contains("Decoder init failed", ignoreCase = true) && !isRecording) {
-                            logDebug("Resetting camera VF (260->259) to flush stale HEVC SDP")
-                            yiClient.resetViewfinder()
-                        } else {
-                            mainHandler.postDelayed({
-                                if (yiClient.isConnected) {
-                                    initPlayer()
-                                    startRtspStream()
-                                }
-                            }, 1000)
+                    MediaPlayer.Event.Playing -> {
+                        runOnUiThread {
+                            logDebug("VLC Playing (rec=$isRecording)")
+                            statusText.text = if (isRecording) "REC • ${currentPreset.label}" else "LIVE • ${currentPreset.label}"
                         }
                     }
-                })
+                    MediaPlayer.Event.EncounteredError -> {
+                        runOnUiThread {
+                            logDebug("VLC EncounteredError -> retrying in 1s")
+                            statusText.text = "RTSP retrying..."
+                            mainHandler.removeCallbacks(startRtspRunnable)
+                            mainHandler.postDelayed(startRtspRunnable, 1000)
+                        }
+                    }
+                }
             }
+        }
     }
 
-    private fun releasePlayer() {
-        playerView.player = null
-        player?.release()
-        player = null
-    }
-
-    @OptIn(UnstableApi::class)
     private fun startRtspStream() {
-        if (player == null) initPlayer()
-        val exo = player ?: return
-        exo.stop()
-        exo.clearMediaItems()
-        val mediaItem = MediaItem.Builder()
-            .setUri("rtsp://192.168.42.1/live")
-            .setLiveConfiguration(
-                MediaItem.LiveConfiguration.Builder()
-                    .setTargetOffsetMs(40)
-                    .setMinOffsetMs(0)
-                    .setMaxOffsetMs(150)
-                    .setMinPlaybackSpeed(1.0f)
-                    .setMaxPlaybackSpeed(1.25f)
-                    .build()
-            )
-            .build()
-        val mediaSource = RtspMediaSource.Factory()
-            .setForceUseRtpTcp(useRtpTcp)
-            .setTimeoutMs(6000)
-            .createMediaSource(mediaItem)
-        exo.setMediaSource(mediaSource)
-        exo.prepare()
-        exo.playWhenReady = true
+        val vlc = libVlc ?: return
+        val mp = mediaPlayer ?: return
+        mp.stop()
+        val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
+            setHWDecoderEnabled(true, false)
+            addOption(":network-caching=80")
+            addOption(":live-caching=80")
+            addOption(":clock-jitter=0")
+            addOption(":clock-synchro=0")
+            addOption(":no-audio")
+        }
+        mp.media = media
+        media.release()
+        mp.play()
+        logDebug("VLC play() -> rtsp://192.168.42.1/live")
     }
 
     private fun stopRtspPlayer() {
         mainHandler.removeCallbacks(startRtspRunnable)
-        player?.stop()
-        player?.clearMediaItems()
+        mediaPlayer?.stop()
     }
 
     private fun showResolutionPicker() {
@@ -255,7 +221,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 val chosen = CINEYI_PRESETS[which]
                 currentPreset = chosen
                 btnResolution.text = chosen.label
-                // Auto-enable 16:9 guide on 4:3 open-gate modes
                 if (chosen.isOpenGate43 && cropOverlay.cropMode == CropMode.OFF) {
                     cropOverlay.cropMode = CropMode.SHADED_16_9
                     btnCrop.text = cropOverlay.cropMode.label
@@ -287,10 +252,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onRtspReady() {
         runOnUiThread {
             logDebug("CAM: rtsp_ready (rec=$isRecording)")
-            statusText.text = if (isRecording) "REC • ${currentPreset.label}" else "LIVE • ${currentPreset.label}"
-            // Debounce multiple streaming_start / vf_start events and let SPS/PPS settle
             mainHandler.removeCallbacks(startRtspRunnable)
-            mainHandler.postDelayed(startRtspRunnable, 700)
+            mainHandler.postDelayed(startRtspRunnable, 500)
         }
     }
 
@@ -329,7 +292,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     override fun onLog(message: String) {
-        runOnUiThread { statusText.text = message }
+        runOnUiThread {
+            logDebug(message)
+            statusText.text = message
+        }
     }
 
     private fun hideSystemUI() {
@@ -357,6 +323,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }
         yiClient.disconnect()
-        releasePlayer()
+        mediaPlayer?.stop()
+        mediaPlayer?.detachViews()
+        mediaPlayer?.release()
+        libVlc?.release()
     }
 }

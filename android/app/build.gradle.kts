@@ -40,11 +40,8 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 
-    // Media3 ExoPlayer with native RTSP + hardware HEVC 10-bit & H.264 decoding
-    val media3Version = "1.4.1"
-    implementation("androidx.media3:media3-exoplayer:$media3Version")
-    implementation("androidx.media3:media3-exoplayer-rtsp:$media3Version")
-    implementation("androidx.media3:media3-ui:$media3Version")
+    // libVLC: decodes Yi 4K+ 10-bit HEVC (ignores malformed SDP sprop-sps!) & H.264 RTSP with ultra-low latency
+    implementation("org.videolan.android:libvlc-all:3.6.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
