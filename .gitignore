@@ -1,0 +1,11 @@
+# Proprietary firmware binaries, unpacked partitions, and raw media
+firmware/*.bin
+firmware/*.DNG
+firmware/*.dng
+firmware/unpacked/
+
+# OS & logs
+.DS_Store
+*.log
+*.MP4
+*.mp4
