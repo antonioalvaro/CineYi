@@ -16,20 +16,61 @@ import java.net.Socket
 data class VideoPreset(
     val label: String,
     val yiValue: String,
-    val isOpenGate43: Boolean
+    val isOpenGate43: Boolean,
+    val fps: Int
 )
 
 val CINEYI_PRESETS = listOf(
-    VideoPreset("2.7K 4:3 24p (Open-Gate)", "1920x1440 24P 4:3", true),
-    VideoPreset("2.7K 4:3 30p", "2720x2032 30P 4:3", true),
-    VideoPreset("2.7K 16:9 24p", "2720x1520 24P 16:9", false),
-    VideoPreset("2.7K 16:9 48p", "2720x1520 48P 16:9", false),
-    VideoPreset("2.7K 16:9 60p", "2720x1520 60P 16:9", false),
-    VideoPreset("4K 16:9 24p", "3840x2160 24P 16:9", false),
-    VideoPreset("1080p 24p", "1920x1080 24P 16:9", false),
-    VideoPreset("1080p 48p", "1920x1080 48P 16:9", false),
-    VideoPreset("1080p 60p", "1920x1080 60P 16:9", false),
+    VideoPreset("2.7K 4:3 24p", "1920x1440 24P 4:3", true, 24),
+    VideoPreset("2.7K 4:3 30p", "2720x2032 30P 4:3", true, 30),
+    VideoPreset("2.7K 16:9 24p", "2720x1520 24P 16:9", false, 24),
+    VideoPreset("2.7K 16:9 48p", "2720x1520 48P 16:9", false, 48),
+    VideoPreset("2.7K 16:9 60p", "2720x1520 60P 16:9", false, 60),
+    VideoPreset("4K 16:9 24p", "3840x2160 24P 16:9", false, 24),
+    VideoPreset("1080p 24p", "1920x1080 24P 16:9", false, 24),
+    VideoPreset("1080p 48p", "1920x1080 48P 16:9", false, 48),
+    VideoPreset("1080p 60p", "1920x1080 60P 16:9", false, 60),
 )
+
+enum class ShutterAngle(val label: String) {
+    AUTO("AUTO"),
+    DEG_360("360°"),
+    DEG_180("180°"),
+    DEG_90("90°"),
+    DEG_45("45°");
+
+    /** Maps cinema shutter angle + current FPS to the nearest supported Yi 4K+ video_shutter string. */
+    fun toYiShutter(fps: Int): String = when (this) {
+        AUTO -> "auto"
+        DEG_360 -> when {
+            fps <= 25 -> "1/25s"
+            fps <= 30 -> "1/30s"
+            fps <= 50 -> "1/50s"
+            else -> "1/60s"
+        }
+        DEG_180 -> when {
+            fps <= 25 -> "1/50s"
+            fps <= 30 -> "1/60s"
+            fps <= 50 -> "1/100s"
+            else -> "1/120s"
+        }
+        DEG_90 -> when {
+            fps <= 25 -> "1/100s"
+            fps <= 30 -> "1/120s"
+            fps <= 50 -> "1/200s"
+            else -> "1/240s"
+        }
+        DEG_45 -> when {
+            fps <= 25 -> "1/200s"
+            fps <= 30 -> "1/240s"
+            else -> "1/500s"
+        }
+    }
+}
+
+val YI_ISO_OPTIONS = listOf("auto", "100", "200", "400", "800", "1600", "3200", "6400")
+val YI_WB_OPTIONS = listOf("auto", "3000k", "5500k", "6500k", "native")
+val YI_EV_OPTIONS = listOf("-2.0", "-1.5", "-1.0", "-0.5", "0", "+0.5", "+1.0", "+1.5", "+2.0")
 
 class YiCameraClient(
     private val host: String = "192.168.42.1",
@@ -41,6 +82,8 @@ class YiCameraClient(
         fun onStreamingStopped()
         fun onRecordingChanged(recording: Boolean)
         fun onResolutionUpdated(yiValue: String)
+        fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String)
+        fun onClipRecorded(clipPath: String, fileSize: Long)
         fun onBatteryUpdated(percent: Int)
         fun onLog(message: String)
     }
@@ -67,7 +110,6 @@ class YiCameraClient(
                 out = s.getOutputStream()
                 val input = s.getInputStream()
 
-                // Start session (msg_id 257)
                 sendRaw("""{"msg_id":257,"token":0}""")
                 readLoop(input)
             } catch (e: Exception) {
@@ -93,31 +135,37 @@ class YiCameraClient(
         }
     }
 
-    fun resetViewfinder() {
+    fun setResolution(preset: VideoPreset, shutterAngle: ShutterAngle) {
         if (token == 0) return
         scope.launch {
             sendJson(JSONObject().put("msg_id", 260).put("token", token))
-            delay(400)
+            delay(200)
+            sendSetting("video_resolution", preset.yiValue)
+            delay(250)
+            // Keep shutter angle locked across FPS changes!
+            if (shutterAngle != ShutterAngle.AUTO) {
+                sendSetting("video_shutter", shutterAngle.toYiShutter(preset.fps))
+                delay(150)
+            }
             sendJson(JSONObject().put("msg_id", 259).put("token", token))
         }
     }
 
-    fun setResolution(preset: VideoPreset) {
+    fun setSetting(type: String, value: String) {
         if (token == 0) return
         scope.launch {
-            // Stop VF, switch resolution, then restart VF cleanly
-            sendJson(JSONObject().put("msg_id", 260).put("token", token))
-            delay(200)
-            sendJson(
-                JSONObject()
-                    .put("msg_id", 2)
-                    .put("token", token)
-                    .put("type", "video_resolution")
-                    .put("param", preset.yiValue)
-            )
-            delay(400)
-            sendJson(JSONObject().put("msg_id", 259).put("token", token))
+            sendSetting(type, value)
         }
+    }
+
+    private fun sendSetting(type: String, value: String) {
+        sendJson(
+            JSONObject()
+                .put("msg_id", 2)
+                .put("token", token)
+                .put("type", type)
+                .put("param", value)
+        )
     }
 
     fun startRecording() {
@@ -131,13 +179,6 @@ class YiCameraClient(
         if (token == 0) return
         scope.launch {
             sendJson(JSONObject().put("msg_id", 514).put("token", token))
-        }
-    }
-
-    fun requestBattery() {
-        if (token == 0) return
-        scope.launch {
-            sendJson(JSONObject().put("msg_id", 13).put("token", token))
         }
     }
 
@@ -200,59 +241,60 @@ class YiCameraClient(
             val type = json.optString("type", "")
 
             when (msgId) {
-                257 -> { // Session start response
+                257 -> {
                     if (rval == 0) {
                         token = json.optInt("param", 1)
                         isConnected = true
-                        listener?.onConnectionChanged(true, "Connected (token $token)")
-                        // Query current settings & battery, then start RTSP viewfinder
+                        listener?.onConnectionChanged(true, "Connected")
                         sendJson(JSONObject().put("msg_id", 13).put("token", token))
                         sendJson(JSONObject().put("msg_id", 3).put("token", token))
                         delay(150)
                         sendJson(JSONObject().put("msg_id", 259).put("token", token))
                     } else {
-                        listener?.onConnectionChanged(false, "Session rejected (rval=$rval)")
+                        listener?.onConnectionChanged(false, "Session rejected ($rval)")
                     }
                 }
-                259 -> { // vf_start ack
-                    if (rval == 0) {
-                        listener?.onRtspReady()
-                    }
-                }
-                13 -> { // battery response
+                259 -> if (rval == 0) listener?.onRtspReady()
+                13 -> {
                     val pct = json.optString("param", "").toIntOrNull()
                     if (pct != null) listener?.onBatteryUpdated(pct)
                 }
-                3 -> { // all settings
+                3 -> {
                     val arr = json.optJSONArray("param")
                     if (arr != null) {
+                        var res = ""
+                        var shutter = "auto"
+                        var iso = "auto"
+                        var wb = "auto"
+                        var ev = "0"
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
-                            if (item.has("video_resolution")) {
-                                listener?.onResolutionUpdated(item.optString("video_resolution"))
-                            }
+                            if (item.has("video_resolution")) res = item.optString("video_resolution")
+                            if (item.has("video_shutter")) shutter = item.optString("video_shutter")
+                            if (item.has("iq_video_iso")) iso = item.optString("iq_video_iso")
+                            if (item.has("iq_video_wb")) wb = item.optString("iq_video_wb")
+                            if (item.has("iq_video_ev")) ev = item.optString("iq_video_ev")
                         }
+                        if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
+                        listener?.onExposureUpdated(shutter, iso, wb, ev)
                     }
                 }
-                2 -> { // set_setting ack
-                    if (rval == 0 && type == "video_resolution") {
-                        listener?.onLog("Resolution updated")
-                    }
+                2 -> {
+                    if (rval == 0) listener?.onLog("Set $type OK")
+                    else listener?.onLog("Set $type err=$rval")
                 }
-                513 -> {
-                    if (rval == 0) listener?.onRecordingChanged(true)
-                }
-                514 -> {
-                    if (rval == 0) listener?.onRecordingChanged(false)
-                }
-                7 -> { // async camera notifications
+                513 -> if (rval == 0) listener?.onRecordingChanged(true)
+                514 -> if (rval == 0) listener?.onRecordingChanged(false)
+                7 -> {
                     when (type) {
                         "streaming_stop" -> listener?.onStreamingStopped()
                         "vf_start", "streaming_start" -> listener?.onRtspReady()
                         "start_video_record" -> listener?.onRecordingChanged(true)
                         "video_record_complete" -> {
                             listener?.onRecordingChanged(false)
-                            // Camera automatically restarts VF after recording; do not double-trigger vf_start
+                            val path = json.optString("param", "")
+                            val size = json.optLong("msize", 0L)
+                            if (path.isNotEmpty()) listener?.onClipRecorded(path, size)
                         }
                         "battery" -> {
                             val pct = json.optString("param", "").toIntOrNull()

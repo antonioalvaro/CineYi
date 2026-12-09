@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -24,21 +25,31 @@ import androidx.appcompat.app.AppCompatActivity
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IVLCVout
-import org.videolan.libvlc.util.VLCVideoLayout
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
-    private lateinit var vlcVideoLayout: VLCVideoLayout
+    private lateinit var glMonitorView: GlVideoMonitorView
     private lateinit var cropOverlay: CropOverlayView
     private lateinit var statusText: TextView
     private lateinit var batteryText: TextView
-    private lateinit var btnRecord: Button
+    private lateinit var recTimerBanner: TextView
+    private lateinit var clipCountText: TextView
+
+    // Left sidebar
     private lateinit var btnResolution: Button
     private lateinit var btnCrop: Button
+    private lateinit var btnLook: Button
     private lateinit var btnReconnect: Button
 
+    // Right sidebar
+    private lateinit var btnRecord: Button
+    private lateinit var btnShutter: Button
+    private lateinit var btnIso: Button
+    private lateinit var btnWb: Button
+    private lateinit var btnEv: Button
+
     private val yiClient = YiCameraClient()
+    private lateinit var clipLogger: ClipMetadataLogger
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -46,6 +57,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var isRecording = false
     private var recSeconds = 0
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
+    private var currentShutterAngle: ShutterAngle = ShutterAngle.AUTO
+    private var currentShutterYi: String = "auto"
+    private var currentIso: String = "auto"
+    private var currentWb: String = "auto"
+    private var currentEv: String = "0"
+
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val debugLog = ArrayDeque<String>()
 
@@ -65,7 +82,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 recSeconds++
                 val mm = recSeconds / 60
                 val ss = recSeconds % 60
-                btnRecord.text = String.format("STOP\n%02d:%02d", mm, ss)
+                recTimerBanner.text = String.format("● REC %02d:%02d", mm, ss)
                 mainHandler.postDelayed(this, 1000)
             }
         }
@@ -77,35 +94,56 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         setContentView(R.layout.activity_main)
         hideSystemUI()
 
-        vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
+        clipLogger = ClipMetadataLogger(this)
+
+        glMonitorView = findViewById(R.id.glMonitorView)
         cropOverlay = findViewById(R.id.cropOverlay)
         statusText = findViewById(R.id.statusText)
         batteryText = findViewById(R.id.batteryText)
-        btnRecord = findViewById(R.id.btnRecord)
+        recTimerBanner = findViewById(R.id.recTimerBanner)
+        clipCountText = findViewById(R.id.clipCountText)
+
         btnResolution = findViewById(R.id.btnResolution)
         btnCrop = findViewById(R.id.btnCrop)
+        btnLook = findViewById(R.id.btnLook)
         btnReconnect = findViewById(R.id.btnReconnect)
+
+        btnRecord = findViewById(R.id.btnRecord)
+        btnShutter = findViewById(R.id.btnShutter)
+        btnIso = findViewById(R.id.btnIso)
+        btnWb = findViewById(R.id.btnWb)
+        btnEv = findViewById(R.id.btnEv)
 
         btnResolution.text = currentPreset.label
         btnCrop.text = cropOverlay.cropMode.label
+        btnLook.text = glMonitorView.monitorLook.label
+        clipCountText.text = "CLIPS: ${clipLogger.countExisting()}"
 
-        btnRecord.setOnClickListener {
-            if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
-        }
-
+        // Left sidebar handlers
         btnResolution.setOnClickListener { showResolutionPicker() }
-
         btnCrop.setOnClickListener {
             cropOverlay.cropMode = cropOverlay.cropMode.next()
             btnCrop.text = cropOverlay.cropMode.label
         }
-
+        btnLook.setOnClickListener {
+            glMonitorView.monitorLook = glMonitorView.monitorLook.next()
+            btnLook.text = glMonitorView.monitorLook.label
+        }
         btnReconnect.setOnClickListener {
             stopRtspPlayer()
             yiClient.connect()
         }
 
-        // Tap status bar to copy full debug log to clipboard
+        // Right sidebar handlers
+        btnRecord.setOnClickListener {
+            if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
+        }
+        btnShutter.setOnClickListener { showShutterPicker() }
+        btnIso.setOnClickListener { showIsoPicker() }
+        btnWb.setOnClickListener { showWbPicker() }
+        btnEv.setOnClickListener { showEvPicker() }
+
+        // Tap status bar to copy debug log
         statusText.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("CineYi Debug Log", debugLog.joinToString("\n")))
@@ -115,6 +153,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         yiClient.listener = this
         bindToWifiNetwork()
         initVlc()
+
+        glMonitorView.onSurfaceReady = { surface ->
+            attachVlcSurface(surface)
+        }
+
         mainHandler.postDelayed({ yiClient.connect() }, 300)
     }
 
@@ -145,7 +188,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             "--network-caching=80",
             "--live-caching=80",
             "--clock-jitter=0",
-            "--clock-synchro=0",
+            "--clock-synchro=1",
             "--no-audio",
             "--drop-late-frames",
             "--skip-frames",
@@ -153,20 +196,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         )
         libVlc = LibVLC(this, options)
         mediaPlayer = MediaPlayer(libVlc).apply {
-            // Use TextureView (true) so CropOverlayView composites cleanly above video on MIUI/Poco
-            attachViews(vlcVideoLayout, null, false, true)
-            videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
-            vlcVout.addCallback(object : IVLCVout.Callback {
-                override fun onSurfacesCreated(vlcVout: IVLCVout?) {}
-                override fun onSurfacesDestroyed(vlcVout: IVLCVout?) {}
-            })
             setEventListener { event ->
                 when (event.type) {
                     MediaPlayer.Event.Vout -> {
                         val track = currentVideoTrack
                         if (track != null && track.width > 0 && track.height > 0) {
+                            val ar = track.width.toFloat() / track.height.toFloat()
                             runOnUiThread {
-                                cropOverlay.videoAspectRatio = track.width.toFloat() / track.height.toFloat()
+                                glMonitorView.videoAspectRatio = ar
+                                cropOverlay.videoAspectRatio = ar
                                 logDebug("VLC video: ${track.width}x${track.height}")
                             }
                         }
@@ -188,20 +226,33 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 }
             }
         }
+        glMonitorView.getVideoSurface()?.let { attachVlcSurface(it) }
+    }
+
+    private fun attachVlcSurface(surface: Surface) {
+        val mp = mediaPlayer ?: return
+        val vout = mp.vlcVout
+        if (vout.areViewsAttached()) vout.detachViews()
+        vout.setVideoSurface(surface, null)
+        vout.setWindowSize(glMonitorView.width.coerceAtLeast(640), glMonitorView.height.coerceAtLeast(480))
+        vout.attachViews()
+        logDebug("Attached libVLC -> GL SurfaceTexture")
     }
 
     private fun startRtspStream() {
         val vlc = libVlc ?: return
         val mp = mediaPlayer ?: return
+        if (!mp.vlcVout.areViewsAttached()) {
+            glMonitorView.getVideoSurface()?.let { attachVlcSurface(it) }
+        }
         mp.stop()
         val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
-            // Software avcodec decodes 640x480 10-bit HEVC & H.264 in <2ms on SD732G with zero MediaCodec black-screen/reorder lag
             setHWDecoderEnabled(false, false)
             addOption(":avcodec-fast")
             addOption(":network-caching=80")
             addOption(":live-caching=80")
             addOption(":clock-jitter=0")
-            addOption(":clock-synchro=0")
+            addOption(":clock-synchro=1")
             addOption(":no-audio")
         }
         mp.media = media
@@ -228,8 +279,78 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     cropOverlay.cropMode = CropMode.SHADED_16_9
                     btnCrop.text = cropOverlay.cropMode.label
                 }
+                if (currentShutterAngle != ShutterAngle.AUTO) {
+                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps)
+                    btnShutter.text = "${currentShutterAngle.label}\n$currentShutterYi"
+                }
                 stopRtspPlayer()
-                yiClient.setResolution(chosen)
+                yiClient.setResolution(chosen, currentShutterAngle)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showShutterPicker() {
+        val angles = ShutterAngle.entries
+        val labels = angles.map { a ->
+            if (a == ShutterAngle.AUTO) "AUTO"
+            else "${a.label} (${a.toYiShutter(currentPreset.fps)} @ ${currentPreset.fps}p)"
+        }.toTypedArray()
+        val checked = angles.indexOf(currentShutterAngle).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Shutter Angle (${currentPreset.fps}p)")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val chosen = angles[which]
+                currentShutterAngle = chosen
+                currentShutterYi = chosen.toYiShutter(currentPreset.fps)
+                btnShutter.text = if (chosen == ShutterAngle.AUTO) "SHUTTER\nAUTO" else "${chosen.label}\n$currentShutterYi"
+                yiClient.setSetting("video_shutter", currentShutterYi)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showIsoPicker() {
+        val labels = YI_ISO_OPTIONS.map { if (it == "auto") "AUTO" else "ISO $it" }.toTypedArray()
+        val checked = YI_ISO_OPTIONS.indexOf(currentIso).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("ISO")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                currentIso = YI_ISO_OPTIONS[which]
+                btnIso.text = "ISO\n${currentIso.uppercase()}"
+                yiClient.setSetting("iq_video_iso", currentIso)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showWbPicker() {
+        val labels = YI_WB_OPTIONS.map { it.uppercase() }.toTypedArray()
+        val checked = YI_WB_OPTIONS.indexOf(currentWb).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("White Balance")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                currentWb = YI_WB_OPTIONS[which]
+                btnWb.text = "WB\n${currentWb.uppercase()}"
+                yiClient.setSetting("iq_video_wb", currentWb)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showEvPicker() {
+        val labels = YI_EV_OPTIONS.map { "EV $it" }.toTypedArray()
+        val checked = YI_EV_OPTIONS.indexOf(currentEv).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Exposure Compensation")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                currentEv = YI_EV_OPTIONS[which]
+                btnEv.text = "EV $currentEv"
+                yiClient.setSetting("iq_video_ev", currentEv)
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
@@ -263,15 +384,19 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onRecordingChanged(recording: Boolean) {
         runOnUiThread {
             isRecording = recording
+            cropOverlay.isRecording = recording
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
                 recSeconds = 0
                 btnRecord.setBackgroundColor(Color.parseColor("#DC2626"))
-                btnRecord.text = "STOP\n00:00"
+                btnRecord.text = "STOP"
+                recTimerBanner.text = "● REC 00:00"
+                recTimerBanner.visibility = View.VISIBLE
                 mainHandler.postDelayed(recTimerRunnable, 1000)
             } else {
                 btnRecord.setBackgroundColor(Color.parseColor("#991B1B"))
                 btnRecord.text = "REC"
+                recTimerBanner.visibility = View.GONE
             }
         }
     }
@@ -285,6 +410,38 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             } else {
                 btnResolution.text = yiValue
             }
+        }
+    }
+
+    override fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String) {
+        runOnUiThread {
+            currentShutterYi = shutter
+            currentIso = iso
+            currentWb = wb
+            currentEv = ev
+            btnShutter.text = if (shutter == "auto") "SHUTTER\nAUTO" else "SHUTTER\n$shutter"
+            btnIso.text = "ISO\n${iso.uppercase()}"
+            btnWb.text = "WB\n${wb.uppercase()}"
+            btnEv.text = "EV $ev"
+        }
+    }
+
+    override fun onClipRecorded(clipPath: String, fileSize: Long) {
+        val rec = clipLogger.appendClip(
+            rawPath = clipPath,
+            sizeBytes = fileSize,
+            durationSec = recSeconds,
+            preset = currentPreset,
+            shutterAngle = currentShutterAngle.label,
+            shutterYi = currentShutterYi,
+            iso = currentIso,
+            wb = currentWb,
+            ev = currentEv
+        )
+        runOnUiThread {
+            clipCountText.text = "CLIPS: ${clipLogger.countExisting()}"
+            logDebug("LOGGED: ${rec.clipName} -> ${rec.suggestedName}")
+            Toast.makeText(this, "Saved meta: ${rec.clipName}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -317,6 +474,16 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        glMonitorView.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        glMonitorView.onPause()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacks(recTimerRunnable)
@@ -327,8 +494,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
         yiClient.disconnect()
         mediaPlayer?.stop()
-        mediaPlayer?.detachViews()
+        mediaPlayer?.vlcVout?.detachViews()
         mediaPlayer?.release()
         libVlc?.release()
+        glMonitorView.releaseSurface()
     }
 }

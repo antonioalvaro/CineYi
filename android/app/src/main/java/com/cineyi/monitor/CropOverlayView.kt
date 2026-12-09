@@ -8,15 +8,15 @@ import android.util.AttributeSet
 import android.view.View
 
 enum class CropMode(val label: String) {
-    OFF("CROP: OFF"),
-    SHADED_16_9("16:9 GUIDE"),
-    SOLID_16_9("16:9 MASK");
+    OFF("CROP\nOFF"),
+    SHADED_16_9("16:9\nGUIDE"),
+    SOLID_16_9("16:9\nMASK");
 
     fun next(): CropMode = entries[(ordinal + 1) % entries.size]
 }
 
 /**
- * Draws an accurate 16:9 crop overlay inside the rendered 4:3 open-gate video frame.
+ * Draws 16:9 open-gate crop guides AND a crisp red tally border framing the live feed when recording.
  */
 class CropOverlayView @JvmOverloads constructor(
     context: Context,
@@ -24,6 +24,12 @@ class CropOverlayView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     var cropMode: CropMode = CropMode.SHADED_16_9
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var isRecording: Boolean = false
         set(value) {
             field = value
             invalidate()
@@ -50,16 +56,19 @@ class CropOverlayView @JvmOverloads constructor(
         strokeWidth = 2f
         style = Paint.Style.STROKE
     }
+    private val recBorderPaint = Paint().apply {
+        color = Color.parseColor("#EF4444")
+        strokeWidth = 10f
+        style = Paint.Style.STROKE
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (cropMode == CropMode.OFF) return
-
         val vw = width.toFloat()
         val vh = height.toFloat()
         if (vw <= 0f || vh <= 0f) return
 
-        // Compute the actual rendered video rectangle (AspectRatioFrameLayout RESIZE_MODE_FIT)
+        // Compute exact rendered video rectangle (matches GlVideoMonitorView aspect-fit)
         val viewAspect = vw / vh
         val vidW: Float
         val vidH: Float
@@ -76,30 +85,33 @@ class CropOverlayView @JvmOverloads constructor(
             vidLeft = (vw - vidW) / 2f
             vidTop = 0f
         }
+        val vidRight = vidLeft + vidW
+        val vidBottom = vidTop + vidH
 
-        // Compute 16:9 rectangle inside the rendered video rectangle
-        val targetAspect = 16f / 9f
-        if (videoAspectRatio >= targetAspect - 0.02f) {
-            // Already 16:9 or wider; no top/bottom open-gate crop needed
-            return
+        // 16:9 open-gate crop bars
+        if (cropMode != CropMode.OFF) {
+            val targetAspect = 16f / 9f
+            if (videoAspectRatio < targetAspect - 0.02f) {
+                val cropH = vidW / targetAspect
+                val barH = (vidH - cropH) / 2f
+                if (barH > 1f) {
+                    val topBarBottom = vidTop + barH
+                    val bottomBarTop = vidBottom - barH
+                    val maskPaint = if (cropMode == CropMode.SOLID_16_9) solidPaint else shadePaint
+                    canvas.drawRect(vidLeft, vidTop, vidRight, topBarBottom, maskPaint)
+                    canvas.drawRect(vidLeft, bottomBarTop, vidRight, vidBottom, maskPaint)
+                    if (cropMode == CropMode.SHADED_16_9) {
+                        canvas.drawLine(vidLeft, topBarBottom, vidRight, topBarBottom, linePaint)
+                        canvas.drawLine(vidLeft, bottomBarTop, vidRight, bottomBarTop, linePaint)
+                    }
+                }
+            }
         }
 
-        val cropH = vidW / targetAspect
-        val barH = (vidH - cropH) / 2f
-        if (barH <= 1f) return
-
-        val topBarBottom = vidTop + barH
-        val bottomBarTop = vidTop + vidH - barH
-        val maskPaint = if (cropMode == CropMode.SOLID_16_9) solidPaint else shadePaint
-
-        // Top & bottom crop bars
-        canvas.drawRect(vidLeft, vidTop, vidLeft + vidW, topBarBottom, maskPaint)
-        canvas.drawRect(vidLeft, bottomBarTop, vidLeft + vidW, vidTop + vidH, maskPaint)
-
-        // Crisp 16:9 frame guide lines
-        if (cropMode == CropMode.SHADED_16_9) {
-            canvas.drawLine(vidLeft, topBarBottom, vidLeft + vidW, topBarBottom, linePaint)
-            canvas.drawLine(vidLeft, bottomBarTop, vidLeft + vidW, bottomBarTop, linePaint)
+        // Red tally border framing the live feed when recording
+        if (isRecording) {
+            val half = recBorderPaint.strokeWidth / 2f
+            canvas.drawRect(vidLeft + half, vidTop + half, vidRight - half, vidBottom - half, recBorderPaint)
         }
     }
 }

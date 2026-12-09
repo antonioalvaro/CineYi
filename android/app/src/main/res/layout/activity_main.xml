@@ -5,15 +5,95 @@
     android:background="#000000"
     android:orientation="horizontal">
 
-    <!-- Center / Left Video Monitor + 16:9 Open-Gate Overlay -->
+    <!-- LEFT SIDEBAR: Codec / Resolution / Crop / Monitor LUT -->
+    <LinearLayout
+        android:layout_width="124dp"
+        android:layout_height="match_parent"
+        android:background="#111827"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="FORMAT"
+            android:textColor="#9CA3AF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnResolution"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="52dp"
+            android:text="2.7K 4:3 24p"
+            android:textAllCaps="false"
+            android:textColor="#F9FAFB"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnCrop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="48dp"
+            android:text="16:9\nGUIDE"
+            android:textColor="#93C5FD"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnLook"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="48dp"
+            android:text="LUT: 709 LC"
+            android:textColor="#FDE68A"
+            android:textSize="11sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/clipCountText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="CLIPS: 0"
+            android:textColor="#6EE7B7"
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/btnReconnect"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#374151"
+            android:minHeight="40dp"
+            android:text="RECONNECT"
+            android:textColor="#D1D5DB"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- CENTER LIVE MONITOR -->
     <FrameLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:background="#000000">
 
-        <org.videolan.libvlc.util.VLCVideoLayout
-            android:id="@+id/vlcVideoLayout"
+        <com.cineyi.monitor.GlVideoMonitorView
+            android:id="@+id/glMonitorView"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
@@ -22,25 +102,27 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <!-- Top status HUD -->
+        <!-- Top status HUD (tap to copy debug log) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#66000000"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="6dp">
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp">
 
             <TextView
                 android:id="@+id/statusText"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
+                android:maxLines="1"
                 android:text="Connecting..."
                 android:textColor="#E5E7EB"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/batteryText"
@@ -49,64 +131,98 @@
                 android:fontFamily="monospace"
                 android:text="BAT --%"
                 android:textColor="#FDE68A"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </LinearLayout>
+
+        <!-- Top-Center Bold Recording Timer Pill -->
+        <TextView
+            android:id="@+id/recTimerBanner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="28dp"
+            android:background="#DC2626"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="4dp"
+            android:text="● REC 00:00"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Right Cinema Control Sidebar (fits cleanly in 20:9 Poco X3 NFC bezel) -->
+    <!-- RIGHT SIDEBAR: Exposure (Shutter Angle, ISO, WB, EV) & Record -->
     <LinearLayout
-        android:layout_width="148dp"
+        android:layout_width="124dp"
         android:layout_height="match_parent"
         android:background="#111827"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:padding="8dp">
 
         <Button
             android:id="@+id/btnRecord"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
+            android:layout_height="64dp"
             android:backgroundTint="#991B1B"
             android:text="REC"
             android:textColor="#FFFFFF"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnResolution"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="EXPOSURE"
+            android:textColor="#9CA3AF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnShutter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:backgroundTint="#1F2937"
-            android:minHeight="56dp"
-            android:text="2.7K 4:3 24p"
-            android:textAllCaps="false"
-            android:textColor="#F9FAFB"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnCrop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#1F2937"
-            android:minHeight="48dp"
-            android:text="16:9 GUIDE"
-            android:textColor="#93C5FD"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <Button
-            android:id="@+id/btnReconnect"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:backgroundTint="#374151"
             android:minHeight="44dp"
-            android:text="RECONNECT"
+            android:text="SHUTTER\nAUTO"
+            android:textColor="#F9FAFB"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnIso"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="44dp"
+            android:text="ISO\nAUTO"
+            android:textColor="#F9FAFB"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnWb"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="44dp"
+            android:text="WB\nAUTO"
+            android:textColor="#F9FAFB"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnEv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="40dp"
+            android:text="EV 0"
             android:textColor="#D1D5DB"
             android:textSize="11sp" />
     </LinearLayout>
