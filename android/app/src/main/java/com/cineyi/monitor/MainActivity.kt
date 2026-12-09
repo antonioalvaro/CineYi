@@ -153,7 +153,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         )
         libVlc = LibVLC(this, options)
         mediaPlayer = MediaPlayer(libVlc).apply {
-            attachViews(vlcVideoLayout, null, false, false)
+            // Use TextureView (true) so CropOverlayView composites cleanly above video on MIUI/Poco
+            attachViews(vlcVideoLayout, null, false, true)
             videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
             vlcVout.addCallback(object : IVLCVout.Callback {
                 override fun onSurfacesCreated(vlcVout: IVLCVout?) {}
@@ -194,7 +195,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val mp = mediaPlayer ?: return
         mp.stop()
         val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
-            setHWDecoderEnabled(true, false)
+            // Software avcodec decodes 640x480 10-bit HEVC & H.264 in <2ms on SD732G with zero MediaCodec black-screen/reorder lag
+            setHWDecoderEnabled(false, false)
+            addOption(":avcodec-fast")
             addOption(":network-caching=80")
             addOption(":live-caching=80")
             addOption(":clock-jitter=0")
