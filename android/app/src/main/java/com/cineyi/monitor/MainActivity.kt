@@ -1,5 +1,7 @@
 package com.cineyi.monitor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.net.ConnectivityManager
@@ -15,6 +17,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -51,6 +54,17 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
     private var useRtpTcp = false
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private val debugLog = ArrayDeque<String>()
+
+    private val startRtspRunnable = Runnable {
+        if (yiClient.isConnected) startRtspStream()
+    }
+
+    private fun logDebug(msg: String) {
+        val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        if (debugLog.size >= 40) debugLog.removeFirst()
+        debugLog.addLast("[$ts] $msg")
+    }
 
     private val recTimerRunnable = object : Runnable {
         override fun run() {
@@ -100,6 +114,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnReconnect.setOnClickListener {
             stopRtspPlayer()
             yiClient.connect()
+        }
+
+        // Tap status bar to copy full debug log to clipboard
+        statusText.setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("CineYi Debug Log", debugLog.joinToString("\n")))
+            Toast.makeText(this, "Copied debug log (${debugLog.size} lines)", Toast.LENGTH_SHORT).show()
         }
 
         yiClient.listener = this
@@ -164,18 +185,35 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                         val detail = error.cause?.message ?: error.errorCodeName
                         useRtpTcp = !useRtpTcp
                         val proto = if (useRtpTcp) "TCP" else "UDP"
-                        statusText.text = "RTSP err: $detail -> retry ($proto)"
+                        val line = "RTSP err: $detail -> retry ($proto)"
+                        logDebug(line)
+                        statusText.text = line
+                        // Recreate player cleanly so a failed MediaCodec / stale SDP never gets stuck
+                        releasePlayer()
+                        mainHandler.removeCallbacks(startRtspRunnable)
                         mainHandler.postDelayed({
-                            if (yiClient.isConnected) startRtspStream()
+                            if (yiClient.isConnected) {
+                                initPlayer()
+                                startRtspStream()
+                            }
                         }, 1000)
                     }
                 })
             }
     }
 
+    private fun releasePlayer() {
+        playerView.player = null
+        player?.release()
+        player = null
+    }
+
     @OptIn(UnstableApi::class)
     private fun startRtspStream() {
+        if (player == null) initPlayer()
         val exo = player ?: return
+        exo.stop()
+        exo.clearMediaItems()
         val mediaItem = MediaItem.Builder()
             .setUri("rtsp://192.168.42.1/live")
             .setLiveConfiguration(
@@ -198,7 +236,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     private fun stopRtspPlayer() {
+        mainHandler.removeCallbacks(startRtspRunnable)
         player?.stop()
+        player?.clearMediaItems()
     }
 
     private fun showResolutionPicker() {
@@ -225,16 +265,27 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     override fun onConnectionChanged(connected: Boolean, statusText: String) {
         runOnUiThread {
+            logDebug("CONN: $statusText")
             this.statusText.text = statusText
             this.statusText.setTextColor(if (connected) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5"))
         }
     }
 
+    override fun onStreamingStopped() {
+        runOnUiThread {
+            logDebug("CAM: streaming_stop")
+            stopRtspPlayer()
+            statusText.text = "Switching stream..."
+        }
+    }
+
     override fun onRtspReady() {
         runOnUiThread {
-            statusText.text = "LIVE • ${currentPreset.label}"
-            // Give Yi 4K+ RTSP server ~500ms after vf_start before DESCRIBE
-            mainHandler.postDelayed({ startRtspStream() }, 500)
+            logDebug("CAM: rtsp_ready (rec=$isRecording)")
+            statusText.text = if (isRecording) "REC • ${currentPreset.label}" else "LIVE • ${currentPreset.label}"
+            // Debounce multiple streaming_start / vf_start events and let SPS/PPS settle
+            mainHandler.removeCallbacks(startRtspRunnable)
+            mainHandler.postDelayed(startRtspRunnable, 700)
         }
     }
 
@@ -295,12 +346,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacks(recTimerRunnable)
+        mainHandler.removeCallbacks(startRtspRunnable)
         wifiNetworkCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }
         yiClient.disconnect()
-        player?.release()
-        player = null
+        releasePlayer()
     }
 }

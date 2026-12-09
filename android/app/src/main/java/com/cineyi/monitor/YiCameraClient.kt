@@ -38,6 +38,7 @@ class YiCameraClient(
     interface Listener {
         fun onConnectionChanged(connected: Boolean, statusText: String)
         fun onRtspReady()
+        fun onStreamingStopped()
         fun onRecordingChanged(recording: Boolean)
         fun onResolutionUpdated(yiValue: String)
         fun onBatteryUpdated(percent: Int)
@@ -237,13 +238,12 @@ class YiCameraClient(
                 }
                 7 -> { // async camera notifications
                     when (type) {
+                        "streaming_stop" -> listener?.onStreamingStopped()
                         "vf_start", "streaming_start" -> listener?.onRtspReady()
                         "start_video_record" -> listener?.onRecordingChanged(true)
                         "video_record_complete" -> {
                             listener?.onRecordingChanged(false)
-                            // Re-trigger RTSP view after recording finishes
-                            delay(300)
-                            startViewfinder()
+                            // Camera automatically restarts VF after recording; do not double-trigger vf_start
                         }
                         "battery" -> {
                             val pct = json.optString("param", "").toIntOrNull()
