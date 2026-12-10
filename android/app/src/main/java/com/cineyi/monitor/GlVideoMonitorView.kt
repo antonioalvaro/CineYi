@@ -53,9 +53,12 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
     init {
         setEGLContextClientVersion(2)
+        preserveEGLContextOnPause = true
         renderer = VideoRenderer()
         setRenderer(renderer)
-        renderMode = RENDERMODE_WHEN_DIRTY
+        // Continuous render drains SurfaceTexture BufferQueue every vsync so libVLC
+        // software avcodec never stalls waiting for a free buffer on Adreno/MIUI.
+        renderMode = RENDERMODE_CONTINUOUSLY
     }
 
     fun setBufferSize(width: Int, height: Int) {
@@ -73,7 +76,8 @@ class GlVideoMonitorView @JvmOverloads constructor(
         private var texId = 0
         private var surfaceTexture: SurfaceTexture? = null
         @Volatile var surface: Surface? = null
-        @Volatile private var frameAvailable = false
+        private val frameLock = Any()
+        private var frameAvailable = false
         @Volatile private var loggedFirstFrame = false
 
         private var viewWidth = 1
@@ -139,19 +143,26 @@ class GlVideoMonitorView @JvmOverloads constructor(
         }
 
         override fun onFrameAvailable(st: SurfaceTexture?) {
-            frameAvailable = true
+            synchronized(frameLock) {
+                frameAvailable = true
+            }
             if (!loggedFirstFrame) {
                 loggedFirstFrame = true
                 post { onLog?.invoke("GL first video frame received!") }
             }
-            requestRender()
         }
 
         override fun onDrawFrame(gl: GL10?) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             val st = surfaceTexture ?: return
-            if (frameAvailable) {
-                frameAvailable = false
+            var doUpdate = false
+            synchronized(frameLock) {
+                if (frameAvailable) {
+                    frameAvailable = false
+                    doUpdate = true
+                }
+            }
+            if (doUpdate) {
                 try {
                     st.updateTexImage()
                     st.getTransformMatrix(stMatrix)

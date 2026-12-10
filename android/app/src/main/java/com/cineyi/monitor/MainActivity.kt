@@ -338,7 +338,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     btnCrop.text = cropOverlay.cropMode.label
                 }
                 if (currentShutterAngle != ShutterAngle.AUTO) {
-                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps)
+                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, yiClient.isPalStandard)
                     btnShutter.text = "${currentShutterAngle.label}\n$currentShutterYi"
                 }
                 stopRtspPlayer()
@@ -351,17 +351,18 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private fun showShutterPicker() {
         val angles = ShutterAngle.entries
+        val isPal = yiClient.isPalStandard
         val labels = angles.map { a ->
             if (a == ShutterAngle.AUTO) "AUTO"
-            else "${a.label} (${a.toYiShutter(currentPreset.fps)} @ ${currentPreset.fps}p)"
+            else "${a.label} (${a.toYiShutter(currentPreset.fps, isPal)} @ ${currentPreset.fps}p)"
         }.toTypedArray()
         val checked = angles.indexOf(currentShutterAngle).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("Shutter Angle (${currentPreset.fps}p)")
+            .setTitle("Shutter Angle (${currentPreset.fps}p ${if (isPal) "PAL" else "NTSC"})")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val chosen = angles[which]
                 currentShutterAngle = chosen
-                currentShutterYi = chosen.toYiShutter(currentPreset.fps)
+                currentShutterYi = chosen.toYiShutter(currentPreset.fps, isPal)
                 btnShutter.text = if (chosen == ShutterAngle.AUTO) "SHUTTER\nAUTO" else "${chosen.label}\n$currentShutterYi"
                 yiClient.setSetting("video_shutter", currentShutterYi)
                 dialog.dismiss()

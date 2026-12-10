@@ -39,36 +39,29 @@ enum class ShutterAngle(val label: String) {
     DEG_90("90°"),
     DEG_45("45°");
 
-    /** Maps cinema shutter angle + current FPS to the nearest supported Yi 4K+ video_shutter string. */
-    fun toYiShutter(fps: Int): String = when (this) {
+    /** Maps cinema shutter angle + current FPS & video standard (NTSC/PAL) to exact Yi 4K+ video_shutter string. */
+    fun toYiShutter(fps: Int, isPal: Boolean = false): String = when (this) {
         AUTO -> "auto"
-        DEG_360 -> when {
-            fps <= 25 -> "1/25s"
-            fps <= 30 -> "1/30s"
-            fps <= 50 -> "1/50s"
-            else -> "1/60s"
+        DEG_360 -> if (isPal) {
+            if (fps <= 25) "1/25s" else "1/50s"
+        } else {
+            if (fps <= 30) "1/30s" else "1/60s"
         }
-        DEG_180 -> when {
-            fps <= 25 -> "1/50s"
-            fps <= 30 -> "1/60s"
-            fps <= 50 -> "1/100s"
-            else -> "1/120s"
+        DEG_180 -> if (isPal) {
+            if (fps <= 25) "1/50s" else "1/100s"
+        } else {
+            if (fps <= 30) "1/60s" else "1/120s"
         }
-        DEG_90 -> when {
-            fps <= 25 -> "1/100s"
-            fps <= 30 -> "1/120s"
-            fps <= 50 -> "1/200s"
-            else -> "1/240s"
+        DEG_90 -> if (isPal) {
+            if (fps <= 25) "1/100s" else "1/200s"
+        } else {
+            if (fps <= 30) "1/120s" else "1/240s"
         }
-        DEG_45 -> when {
-            fps <= 25 -> "1/200s"
-            fps <= 30 -> "1/240s"
-            else -> "1/500s"
-        }
+        DEG_45 -> if (isPal) "1/200s" else "1/240s"
     }
 }
 
-val YI_ISO_OPTIONS = listOf("auto", "100", "200", "400", "800", "1600", "3200", "6400")
+val YI_ISO_OPTIONS = listOf("auto", "400", "800", "1600", "3200", "6400")
 val YI_WB_OPTIONS = listOf("auto", "3000k", "5500k", "6500k", "native")
 val YI_EV_OPTIONS = listOf("-2.0", "-1.5", "-1.0", "-0.5", "0", "+0.5", "+1.0", "+1.5", "+2.0")
 
@@ -97,7 +90,10 @@ class YiCameraClient(
     @Volatile private var token: Int = 0
     @Volatile var isConnected: Boolean = false
         private set
+    @Volatile var isPalStandard: Boolean = false
+        private set
     @Volatile private var didInit10BitPool: Boolean = false
+    @Volatile private var gotRtspAfterStop: Boolean = false
 
     fun connect() {
         disconnect()
@@ -145,7 +141,7 @@ class YiCameraClient(
             delay(250)
             // Keep shutter angle locked across FPS changes!
             if (shutterAngle != ShutterAngle.AUTO) {
-                sendSetting("video_shutter", shutterAngle.toYiShutter(preset.fps))
+                sendSetting("video_shutter", shutterAngle.toYiShutter(preset.fps, isPalStandard))
                 delay(150)
             }
             sendJson(JSONObject().put("msg_id", 259).put("token", token))
@@ -276,6 +272,7 @@ class YiCameraClient(
                             if (item.has("iq_video_wb")) wb = item.optString("iq_video_wb")
                             if (item.has("iq_video_ev")) ev = item.optString("iq_video_ev")
                             if (item.has("app_status")) appStatus = item.optString("app_status")
+                            if (item.has("video_standard")) isPalStandard = item.optString("video_standard").equals("PAL", ignoreCase = true)
                         }
                         if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
                         listener?.onExposureUpdated(shutter, iso, wb, ev)
@@ -313,17 +310,21 @@ class YiCameraClient(
                 7 -> {
                     when (type) {
                         "streaming_stop" -> listener?.onStreamingStopped()
-                        "vf_start", "streaming_start" -> listener?.onRtspReady()
+                        "vf_start", "streaming_start" -> {
+                            gotRtspAfterStop = true
+                            listener?.onRtspReady()
+                        }
                         "start_video_record" -> listener?.onRecordingChanged(true)
                         "video_record_complete" -> {
+                            gotRtspAfterStop = false
                             listener?.onRecordingChanged(false)
                             val path = json.optString("param", "")
                             val size = json.optLong("msize", 0L)
                             if (path.isNotEmpty()) listener?.onClipRecorded(path, size)
-                            // Re-request standby VF so live feed always resumes cleanly after recording
+                            // Only re-request standby VF if camera didn't already send vf_start
                             scope.launch {
-                                delay(600)
-                                if (isConnected && token != 0) {
+                                delay(1200)
+                                if (isConnected && token != 0 && !gotRtspAfterStop) {
                                     sendJson(JSONObject().put("msg_id", 259).put("token", token))
                                 }
                             }
