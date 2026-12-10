@@ -32,6 +32,7 @@ class RtspMediaCodecPlayer {
     interface Listener {
         fun onPlaying(info: String)
         fun onVideoSizeChanged(width: Int, height: Int)
+        fun onStreamStats(codec: String, width: Int, height: Int, fps: Float, bitrateKbps: Int, transport: String)
         fun onError(message: String)
         fun onLog(message: String)
     }
@@ -165,9 +166,14 @@ class RtspMediaCodecPlayer {
             var firstFrameSent = false
             var gotKeyFrame = false
             var sentConfig = false
-            var lastVideoW = 0
-            var lastVideoH = 0
+            var lastVideoW = 640
+            var lastVideoH = 480
             var nalLogCount = 0
+            var statStartMs = System.currentTimeMillis()
+            var statBytes = 0L
+            var statFrames = 0
+            val codecTag = if (track.isHevc) "HEVC HW" else "H264 HW"
+            val transportTag = if (useTcp) "TCP" else "UDP"
 
             // Cache in-band parameter sets (SPS/PPS for H264, VPS/SPS/PPS for HEVC)
             var cachedVps: ByteArray? = track.sdpVps
@@ -191,9 +197,10 @@ class RtspMediaCodecPlayer {
                     val outIdx = activeCodec.dequeueOutputBuffer(bufInfo, 0)
                     if (outIdx >= 0) {
                         activeCodec.releaseOutputBuffer(outIdx, true)
+                        statFrames++
                         if (!firstFrameSent) {
                             firstFrameSent = true
-                            listener?.onPlaying(if (track.isHevc) "HEVC HW" else "H264 HW")
+                            listener?.onPlaying(codecTag)
                         }
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val fmt = activeCodec.outputFormat
@@ -338,6 +345,18 @@ class RtspMediaCodecPlayer {
                     end -= padLen
                 }
                 if (offset >= end) return
+
+                statBytes += (end - offset)
+                val nowMs = System.currentTimeMillis()
+                val elapsedMs = nowMs - statStartMs
+                if (elapsedMs >= 1000L) {
+                    val fps = statFrames * 1000f / elapsedMs
+                    val kbps = ((statBytes * 8L) / elapsedMs).toInt()
+                    listener?.onStreamStats(codecTag, lastVideoW, lastVideoH, fps, kbps, transportTag)
+                    statStartMs = nowMs
+                    statBytes = 0L
+                    statFrames = 0
+                }
 
                 val rtpTs = ((data[4].toLong() and 0xFF) shl 24) or
                     ((data[5].toLong() and 0xFF) shl 16) or

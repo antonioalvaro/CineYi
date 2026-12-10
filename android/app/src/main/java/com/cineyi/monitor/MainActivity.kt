@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var recTimerBanner: TextView
     private lateinit var clipCountText: TextView
     private lateinit var btnLog: TextView
+    private lateinit var streamSpecsText: TextView
 
     // Left sidebar
     private lateinit var btnResolution: Button
@@ -126,6 +127,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         recTimerBanner = findViewById(R.id.recTimerBanner)
         clipCountText = findViewById(R.id.clipCountText)
         btnLog = findViewById(R.id.btnLog)
+        streamSpecsText = findViewById(R.id.streamSpecsText)
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         btnResolution = findViewById(R.id.btnResolution)
@@ -246,6 +248,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 }
             }
 
+            override fun onStreamStats(codec: String, width: Int, height: Int, fps: Float, bitrateKbps: Int, transport: String) {
+                val brStr = if (bitrateKbps >= 1000) String.format("%.2f Mbps", bitrateKbps / 1000f) else "$bitrateKbps kbps"
+                val line = String.format("%s • %dx%d • %.1f fps • %s • %s", codec, width, height, fps, brStr, transport)
+                runOnUiThread {
+                    streamSpecsText.text = line
+                }
+            }
+
             override fun onError(message: String) {
                 runOnUiThread {
                     useTcpRtsp = !useTcpRtsp
@@ -270,6 +280,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun stopRtspPlayer() {
         mainHandler.removeCallbacks(startRtspRunnable)
         rtspPlayer.stop()
+        streamSpecsText.text = "STREAM: --"
     }
 
     private fun showResolutionPicker() {

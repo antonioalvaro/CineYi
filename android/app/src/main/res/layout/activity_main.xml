@@ -164,6 +164,21 @@
             android:textSize="15sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+        <!-- Bottom Live Stream Telemetry Strip -->
+        <TextView
+            android:id="@+id/streamSpecsText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="#66000000"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:text="STREAM: --"
+            android:textColor="#9CA3AF"
+            android:textSize="10sp" />
     </FrameLayout>
 
     <!-- RIGHT SIDEBAR: Exposure (Shutter Angle, ISO, WB, EV) & Record -->
