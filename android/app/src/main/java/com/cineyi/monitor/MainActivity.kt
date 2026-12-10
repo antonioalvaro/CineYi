@@ -207,6 +207,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
         btnMic.setOnClickListener { cycleMicLevel() }
         btnWav.setOnClickListener { toggleWavRec() }
+        btnWav.setOnLongClickListener {
+            showWavSettingsMenu()
+            true
+        }
         btnCrop.setOnClickListener {
             applyFrameMask(cropOverlay.frameMask.next())
         }
@@ -406,6 +410,60 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             wavRecorder.stop()
         }
         updateWavUi()
+    }
+
+    private fun showWavSettingsMenu() {
+        val devices = wavRecorder.listInputDevices()
+        val curDevLabel = devices.firstOrNull { it.first == wavRecorder.preferredDeviceId }?.second ?: "Auto"
+        val items = arrayOf(
+            "Input Mic: $curDevLabel",
+            "Processing: ${wavRecorder.processing.label}",
+            "Channels: ${if (wavRecorder.isStereo) "Stereo (2ch)" else "Mono (1ch)"}",
+            "Sample Rate: ${wavRecorder.sampleRate / 1000} kHz"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("WAV Recorder Settings (Long-press WAV)")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        val labels = devices.map { it.second }.toTypedArray()
+                        val checked = devices.indexOfFirst { it.first == wavRecorder.preferredDeviceId }.coerceAtLeast(0)
+                        AlertDialog.Builder(this)
+                            .setTitle("Select Input Mic")
+                            .setSingleChoiceItems(labels, checked) { d, i ->
+                                wavRecorder.preferredDeviceId = devices[i].first
+                                d.dismiss()
+                                showWavSettingsMenu()
+                            }
+                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
+                            .show()
+                    }
+                    1 -> {
+                        val procs = WavAudioProcessing.entries
+                        val labels = procs.map { it.label }.toTypedArray()
+                        val checked = procs.indexOf(wavRecorder.processing).coerceAtLeast(0)
+                        AlertDialog.Builder(this)
+                            .setTitle("Audio Processing")
+                            .setSingleChoiceItems(labels, checked) { d, i ->
+                                wavRecorder.processing = procs[i]
+                                d.dismiss()
+                                showWavSettingsMenu()
+                            }
+                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
+                            .show()
+                    }
+                    2 -> {
+                        wavRecorder.isStereo = !wavRecorder.isStereo
+                        showWavSettingsMenu()
+                    }
+                    3 -> {
+                        wavRecorder.sampleRate = if (wavRecorder.sampleRate == 48000) 44100 else 48000
+                        showWavSettingsMenu()
+                    }
+                }
+            }
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun updateWavUi() {
@@ -812,7 +870,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             wb = currentWb,
             ev = currentEv
         )
-        val wavName = if (wavRecEnabled) wavRecorder.renameLastToClip(rec.suggestedName) else null
+        val wavName = if (wavRecEnabled) wavRecorder.renameLastToClip(rec.clipName, rec.suggestedName) else null
         runOnUiThread {
             val count = clipLogger.countExisting()
             clipCountText.text = "CLIPS\n$count"
