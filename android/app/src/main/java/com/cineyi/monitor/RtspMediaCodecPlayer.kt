@@ -152,8 +152,11 @@ class RtspMediaCodecPlayer {
                 format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
             format.setInteger(MediaFormat.KEY_PRIORITY, 0) // real-time priority
+            format.setInteger(MediaFormat.KEY_OPERATING_RATE, 120)
+            format.setInteger("vendor.qti-ext-dec-low-latency.enable", 1)
 
             codec = MediaCodec.createDecoderByType(mime)
+            listener?.onLog("Decoder: ${codec.name} ($mime)")
             codec.configure(format, surface, null, 0)
             codec.start()
 
@@ -161,13 +164,15 @@ class RtspMediaCodecPlayer {
             val bufInfo = MediaCodec.BufferInfo()
             var firstFrameSent = false
             var gotKeyFrame = false
+            var sentConfig = false
             var lastVideoW = 0
             var lastVideoH = 0
+            var nalLogCount = 0
 
             // Cache in-band parameter sets (SPS/PPS for H264, VPS/SPS/PPS for HEVC)
-            var cachedVps: ByteArray? = null
-            var cachedSps: ByteArray? = null
-            var cachedPps: ByteArray? = null
+            var cachedVps: ByteArray? = track.sdpVps
+            var cachedSps: ByteArray? = track.sdpSps
+            var cachedPps: ByteArray? = track.sdpPps
 
             // For H.264, seed SPS/PPS from SDP if present (H.264 SDP on Yi is valid!)
             if (!track.isHevc && track.sdpParamSets.isNotEmpty()) {
@@ -176,6 +181,9 @@ class RtspMediaCodecPlayer {
                     if (t == 7) cachedSps = nal
                     if (t == 8) cachedPps = nal
                 }
+            }
+            if (track.isHevc) {
+                listener?.onLog("HEVC SDP params: vps=${cachedVps?.size ?: 0} sps=${cachedSps?.size ?: 0} pps=${cachedPps?.size ?: 0}")
             }
 
             fun drainOutput() {
@@ -221,20 +229,45 @@ class RtspMediaCodecPlayer {
                 drainOutput()
             }
 
+            fun feedCombinedConfig(nals: List<ByteArray>, ptsUs: Long) {
+                if (nals.isEmpty() || !running.get()) return
+                val inIdx = activeCodec.dequeueInputBuffer(15_000)
+                if (inIdx >= 0) {
+                    val ib = activeCodec.getInputBuffer(inIdx) ?: return
+                    ib.clear()
+                    var total = 0
+                    for (n in nals) {
+                        if (total + 4 + n.size <= ib.capacity()) {
+                            ib.put(START_CODE)
+                            ib.put(n)
+                            total += 4 + n.size
+                        }
+                    }
+                    activeCodec.queueInputBuffer(inIdx, 0, total, ptsUs, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                }
+                drainOutput()
+            }
+
             fun onNalu(nal: ByteArray, rtpTimestamp: Long) {
                 if (nal.isEmpty()) return
                 val ptsUs = (rtpTimestamp and 0xFFFFFFFFL) * 1000L / 90L
 
                 if (track.isHevc) {
                     val nalType = (nal[0].toInt() ushr 1) and 0x3F
+                    if (nalLogCount < 8) {
+                        nalLogCount++
+                        listener?.onLog("HEVC NAL #$nalLogCount: type=$nalType len=${nal.size}")
+                    }
                     when (nalType) {
-                        32 -> { cachedVps = nal; return }
-                        33 -> { cachedSps = nal; return }
-                        34 -> { cachedPps = nal; return }
-                        19, 20, 21 -> { // IDR / CRA keyframe
-                            cachedVps?.let { feedNalu(it, ptsUs, true) }
-                            cachedSps?.let { feedNalu(it, ptsUs, true) }
-                            cachedPps?.let { feedNalu(it, ptsUs, true) }
+                        32 -> { cachedVps = nal; sentConfig = false; return }
+                        33 -> { cachedSps = nal; sentConfig = false; return }
+                        34 -> { cachedPps = nal; sentConfig = false; return }
+                        16, 17, 18, 19, 20, 21 -> { // BLA / IDR / CRA keyframe
+                            val cfg = listOfNotNull(cachedVps, cachedSps, cachedPps)
+                            if (cfg.isNotEmpty() && !sentConfig) {
+                                feedCombinedConfig(cfg, ptsUs)
+                                sentConfig = true
+                            }
                             gotKeyFrame = true
                             feedNalu(nal, ptsUs, false)
                         }
@@ -245,11 +278,14 @@ class RtspMediaCodecPlayer {
                 } else {
                     val nalType = nal[0].toInt() and 0x1F
                     when (nalType) {
-                        7 -> { cachedSps = nal; return }
-                        8 -> { cachedPps = nal; return }
+                        7 -> { cachedSps = nal; sentConfig = false; return }
+                        8 -> { cachedPps = nal; sentConfig = false; return }
                         5 -> { // IDR keyframe
-                            cachedSps?.let { feedNalu(it, ptsUs, true) }
-                            cachedPps?.let { feedNalu(it, ptsUs, true) }
+                            val cfg = listOfNotNull(cachedSps, cachedPps)
+                            if (cfg.isNotEmpty() && !sentConfig) {
+                                feedCombinedConfig(cfg, ptsUs)
+                                sentConfig = true
+                            }
                             gotKeyFrame = true
                             feedNalu(nal, ptsUs, false)
                         }
@@ -469,7 +505,10 @@ class RtspMediaCodecPlayer {
         val controlUrl: String,
         val isHevc: Boolean,
         val payloadType: Int,
-        val sdpParamSets: List<ByteArray>
+        val sdpParamSets: List<ByteArray>,
+        val sdpVps: ByteArray? = null,
+        val sdpSps: ByteArray? = null,
+        val sdpPps: ByteArray? = null
     )
 
     private fun sendRtsp(out: OutputStream, req: String) {
@@ -533,6 +572,9 @@ class RtspMediaCodecPlayer {
         var payloadType = -1
         var control = ""
         val paramSets = mutableListOf<ByteArray>()
+        var sdpVps: ByteArray? = null
+        var sdpSps: ByteArray? = null
+        var sdpPps: ByteArray? = null
 
         for (rawLine in sdp.split("\r\n", "\n")) {
             val line = rawLine.trim()
@@ -567,6 +609,15 @@ class RtspMediaCodecPlayer {
                         } catch (_: Exception) {}
                     }
                 }
+                Regex("sprop-vps=([^;\\s]+)").find(line)?.let {
+                    try { sdpVps = Base64.decode(it.groupValues[1].trim(), Base64.DEFAULT) } catch (_: Exception) {}
+                }
+                Regex("sprop-sps=([^;\\s]+)").find(line)?.let {
+                    try { sdpSps = Base64.decode(it.groupValues[1].trim(), Base64.DEFAULT) } catch (_: Exception) {}
+                }
+                Regex("sprop-pps=([^;\\s]+)").find(line)?.let {
+                    try { sdpPps = Base64.decode(it.groupValues[1].trim(), Base64.DEFAULT) } catch (_: Exception) {}
+                }
             }
         }
 
@@ -576,7 +627,7 @@ class RtspMediaCodecPlayer {
             control.startsWith("rtsp://") -> control
             else -> "${baseUrl.trimEnd('/')}/${control.trimStart('/')}"
         }
-        return VideoTrack(controlUrl, isHevc, payloadType, paramSets)
+        return VideoTrack(controlUrl, isHevc, payloadType, paramSets, sdpVps, sdpSps, sdpPps)
     }
 
     companion object {

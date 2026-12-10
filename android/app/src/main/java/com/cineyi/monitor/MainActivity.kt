@@ -8,6 +8,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -61,6 +63,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var currentEv: String = "0"
 
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val debugLog = ArrayDeque<String>()
     private val logFile: File by lazy {
         val dir = getExternalFilesDir(null) ?: filesDir
@@ -172,6 +175,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         yiClient.listener = this
         bindToWifiNetwork()
+        acquireLowLatencyWifiLock()
         initRtspPlayer()
 
         glMonitorView.onLog = { msg -> logDebug(msg) }
@@ -183,6 +187,22 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
 
         mainHandler.postDelayed({ yiClient.connect() }, 300)
+    }
+
+    private fun acquireLowLatencyWifiLock() {
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(mode, "CineYi:LowLatency").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {}
     }
 
     private fun bindToWifiNetwork() {
@@ -479,6 +499,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }
+        try { wifiLock?.release() } catch (_: Exception) {}
+        wifiLock = null
         yiClient.disconnect()
         rtspPlayer.stop()
         glMonitorView.releaseSurface()

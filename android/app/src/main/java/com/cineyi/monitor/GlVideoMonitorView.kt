@@ -82,6 +82,8 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
         private var viewWidth = 1
         private var viewHeight = 1
+        @Volatile private var texWidth = 640f
+        @Volatile private var texHeight = 480f
         private val stMatrix = FloatArray(16)
         private val mvpMatrix = FloatArray(16)
 
@@ -90,6 +92,7 @@ class GlVideoMonitorView @JvmOverloads constructor(
         private var uMvpLoc = 0
         private var uStLoc = 0
         private var uModeLoc = 0
+        private var uTexelSizeLoc = 0
 
         private val quadVerts: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4)
             .order(ByteOrder.nativeOrder())
@@ -112,6 +115,7 @@ class GlVideoMonitorView @JvmOverloads constructor(
             uMvpLoc = GLES20.glGetUniformLocation(program, "uMvpMatrix")
             uStLoc = GLES20.glGetUniformLocation(program, "uStMatrix")
             uModeLoc = GLES20.glGetUniformLocation(program, "uMode")
+            uTexelSizeLoc = GLES20.glGetUniformLocation(program, "uTexelSize")
 
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
@@ -186,6 +190,7 @@ class GlVideoMonitorView @JvmOverloads constructor(
             GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(uStLoc, 1, false, stMatrix, 0)
             GLES20.glUniform1i(uModeLoc, monitorLook.modeInt)
+            GLES20.glUniform2f(uTexelSizeLoc, 1f / texWidth, 1f / texHeight)
 
             quadVerts.position(0)
             GLES20.glEnableVertexAttribArray(aPosLoc)
@@ -203,6 +208,8 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
         fun setBufferSize(width: Int, height: Int) {
             if (width > 0 && height > 0) {
+                texWidth = width.toFloat()
+                texHeight = height.toFloat()
                 try {
                     surfaceTexture?.setDefaultBufferSize(width, height)
                 } catch (_: Exception) {}
@@ -266,6 +273,7 @@ class GlVideoMonitorView @JvmOverloads constructor(
             varying vec2 vTexCoord;
             uniform samplerExternalOES sTexture;
             uniform int uMode;
+            uniform vec2 uTexelSize;
 
             float appleLogInv(float p) {
                 const float R0 = -0.05641088;
@@ -314,13 +322,29 @@ class GlVideoMonitorView @JvmOverloads constructor(
                 return vec3(y); // Monochrome luma for mid-zones
             }
 
+            // Light Contrast-Adaptive Sharpening (CAS-style) in display space for crisp focus judgment
+            vec3 sampleSharpened(vec2 uv) {
+                vec3 c = texture2D(sTexture, uv).rgb;
+                vec3 n = texture2D(sTexture, uv + vec2(0.0, -uTexelSize.y)).rgb;
+                vec3 s = texture2D(sTexture, uv + vec2(0.0,  uTexelSize.y)).rgb;
+                vec3 e = texture2D(sTexture, uv + vec2( uTexelSize.x, 0.0)).rgb;
+                vec3 w = texture2D(sTexture, uv + vec2(-uTexelSize.x, 0.0)).rgb;
+                vec3 mn = min(c, min(min(n, s), min(e, w)));
+                vec3 mx = max(c, max(max(n, s), max(e, w)));
+                vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+                vec3 wgt = -0.14 * sqrt(amp);
+                return clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
+            }
+
             void main() {
-                vec3 rgb = texture2D(sTexture, vTexCoord).rgb;
                 if (uMode == 1) {
+                    vec3 rgb = sampleSharpened(vTexCoord);
                     gl_FragColor = vec4(rec709LowContrast(rgb), 1.0);
                 } else if (uMode == 2) {
+                    vec3 rgb = texture2D(sTexture, vTexCoord).rgb;
                     gl_FragColor = vec4(appleLogFalseColor(rgb), 1.0);
                 } else {
+                    vec3 rgb = sampleSharpened(vTexCoord);
                     gl_FragColor = vec4(rgb, 1.0);
                 }
             }
