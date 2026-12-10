@@ -146,13 +146,14 @@ class YiCameraClient(
         if (token == 0) return
         scope.launch {
             sendJson(JSONObject().put("msg_id", 260).put("token", token))
-            delay(200)
+            delay(300)
             sendSetting("video_resolution", preset.yiValue)
-            delay(250)
+            // Switching between 4:3 and 16:9 changes sensor ReadoutMode (~900-1100ms)
+            delay(1300)
             // Keep shutter angle locked across FPS changes!
             if (shutterAngle != ShutterAngle.AUTO) {
                 sendSetting("video_shutter", shutterAngle.toYiShutter(preset.fps, isPalStandard))
-                delay(150)
+                delay(300)
             }
             sendJson(JSONObject().put("msg_id", 259).put("token", token))
         }
@@ -260,7 +261,20 @@ class YiCameraClient(
                         listener?.onConnectionChanged(false, "Session rejected ($rval)")
                     }
                 }
-                259 -> if (rval == 0) listener?.onRtspReady()
+                259 -> {
+                    if (rval == 0) {
+                        listener?.onRtspReady()
+                    } else if (rval == -21) {
+                        // Camera still finishing sensor mode switch -> retry vf_start cleanly
+                        listener?.onLog("VF busy (-21) -> retrying...")
+                        scope.launch {
+                            delay(900)
+                            if (isConnected && token != 0) {
+                                sendJson(JSONObject().put("msg_id", 259).put("token", token))
+                            }
+                        }
+                    }
+                }
                 13 -> {
                     val pct = json.optString("param", "").toIntOrNull()
                     if (pct != null) listener?.onBatteryUpdated(pct)
