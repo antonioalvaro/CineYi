@@ -175,6 +175,14 @@ class RtspMediaCodecPlayer {
             val codecTag = if (track.isHevc) "HEVC HW" else "H264 HW"
             val transportTag = if (useTcp) "TCP" else "UDP"
 
+            // Access Unit accumulator: Ambarella H2 splits 10-bit HEVC frames into 2+ slices
+            // sharing the same RTP timestamp. Qualcomm c2.qti.hevc.decoder requires ALL slices
+            // of a frame concatenated in ONE queueInputBuffer() call!
+            val auBuf = ByteArrayOutputStream(131072)
+            var auTs = -1L
+            var auHasSlice = false
+            var auIsKey = false
+
             // Cache in-band parameter sets (SPS/PPS for H264, VPS/SPS/PPS for HEVC)
             var cachedVps: ByteArray? = track.sdpVps
             var cachedSps: ByteArray? = track.sdpSps
@@ -217,18 +225,15 @@ class RtspMediaCodecPlayer {
                 }
             }
 
-            fun feedNalu(nal: ByteArray, ptsUs: Long, isConfig: Boolean) {
-                if (nal.isEmpty() || !running.get()) return
+            fun feedRawBuffer(bytes: ByteArray, ptsUs: Long, flags: Int) {
+                if (bytes.isEmpty() || !running.get()) return
                 val inIdx = activeCodec.dequeueInputBuffer(15_000)
                 if (inIdx >= 0) {
                     val ib = activeCodec.getInputBuffer(inIdx) ?: return
                     ib.clear()
-                    val total = 4 + nal.size
-                    if (total <= ib.capacity()) {
-                        ib.put(START_CODE)
-                        ib.put(nal)
-                        val flags = if (isConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
-                        activeCodec.queueInputBuffer(inIdx, 0, total, ptsUs, flags)
+                    if (bytes.size <= ib.capacity()) {
+                        ib.put(bytes)
+                        activeCodec.queueInputBuffer(inIdx, 0, bytes.size, ptsUs, flags)
                     } else {
                         activeCodec.queueInputBuffer(inIdx, 0, 0, ptsUs, 0)
                     }
@@ -238,68 +243,98 @@ class RtspMediaCodecPlayer {
 
             fun feedCombinedConfig(nals: List<ByteArray>, ptsUs: Long) {
                 if (nals.isEmpty() || !running.get()) return
-                val inIdx = activeCodec.dequeueInputBuffer(15_000)
-                if (inIdx >= 0) {
-                    val ib = activeCodec.getInputBuffer(inIdx) ?: return
-                    ib.clear()
-                    var total = 0
-                    for (n in nals) {
-                        if (total + 4 + n.size <= ib.capacity()) {
-                            ib.put(START_CODE)
-                            ib.put(n)
-                            total += 4 + n.size
-                        }
-                    }
-                    activeCodec.queueInputBuffer(inIdx, 0, total, ptsUs, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                val cfgOut = ByteArrayOutputStream(256)
+                for (n in nals) {
+                    cfgOut.write(START_CODE)
+                    cfgOut.write(n)
                 }
-                drainOutput()
+                feedRawBuffer(cfgOut.toByteArray(), ptsUs, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
             }
 
-            fun onNalu(nal: ByteArray, rtpTimestamp: Long) {
+            fun flushAccessUnit() {
+                if (!auHasSlice || auBuf.size() == 0) {
+                    auBuf.reset()
+                    auHasSlice = false
+                    auIsKey = false
+                    return
+                }
+                val ptsUs = (auTs and 0xFFFFFFFFL) * 1000L / 90L
+                if (auIsKey) {
+                    val cfg = if (track.isHevc) {
+                        listOfNotNull(cachedVps, cachedSps, cachedPps)
+                    } else {
+                        listOfNotNull(cachedSps, cachedPps)
+                    }
+                    if (cfg.isNotEmpty() && !sentConfig) {
+                        feedCombinedConfig(cfg, ptsUs)
+                        sentConfig = true
+                    }
+                    gotKeyFrame = true
+                }
+                if (gotKeyFrame) {
+                    val frameBytes = auBuf.toByteArray()
+                    val flags = if (auIsKey) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    feedRawBuffer(frameBytes, ptsUs, flags)
+                }
+                auBuf.reset()
+                auHasSlice = false
+                auIsKey = false
+            }
+
+            fun onNalu(nal: ByteArray, rtpTimestamp: Long, marker: Boolean) {
                 if (nal.isEmpty()) return
-                val ptsUs = (rtpTimestamp and 0xFFFFFFFFL) * 1000L / 90L
+
+                // If RTP timestamp changed, previous frame is complete -> flush it first
+                if (auTs != -1L && rtpTimestamp != auTs && auHasSlice) {
+                    flushAccessUnit()
+                }
+                auTs = rtpTimestamp
 
                 if (track.isHevc) {
                     val nalType = (nal[0].toInt() ushr 1) and 0x3F
                     if (nalLogCount < 8) {
                         nalLogCount++
-                        listener?.onLog("HEVC NAL #$nalLogCount: type=$nalType len=${nal.size}")
+                        listener?.onLog("HEVC NAL #$nalLogCount: type=$nalType len=${nal.size} M=${if (marker) 1 else 0}")
                     }
                     when (nalType) {
                         32 -> { cachedVps = nal; sentConfig = false; return }
                         33 -> { cachedSps = nal; sentConfig = false; return }
                         34 -> { cachedPps = nal; sentConfig = false; return }
-                        16, 17, 18, 19, 20, 21 -> { // BLA / IDR / CRA keyframe
-                            val cfg = listOfNotNull(cachedVps, cachedSps, cachedPps)
-                            if (cfg.isNotEmpty() && !sentConfig) {
-                                feedCombinedConfig(cfg, ptsUs)
-                                sentConfig = true
-                            }
-                            gotKeyFrame = true
-                            feedNalu(nal, ptsUs, false)
+                        16, 17, 18, 19, 20, 21 -> { // BLA / IDR / CRA keyframe slice
+                            auIsKey = true
+                            auHasSlice = true
+                            auBuf.write(START_CODE)
+                            auBuf.write(nal)
                         }
-                        else -> {
-                            if (gotKeyFrame) feedNalu(nal, ptsUs, false)
+                        in 0..15 -> { // Non-IDR VCL slice
+                            auHasSlice = true
+                            auBuf.write(START_CODE)
+                            auBuf.write(nal)
                         }
+                        else -> { /* AUD / SEI / etc. */ }
                     }
                 } else {
                     val nalType = nal[0].toInt() and 0x1F
                     when (nalType) {
                         7 -> { cachedSps = nal; sentConfig = false; return }
                         8 -> { cachedPps = nal; sentConfig = false; return }
-                        5 -> { // IDR keyframe
-                            val cfg = listOfNotNull(cachedSps, cachedPps)
-                            if (cfg.isNotEmpty() && !sentConfig) {
-                                feedCombinedConfig(cfg, ptsUs)
-                                sentConfig = true
-                            }
-                            gotKeyFrame = true
-                            feedNalu(nal, ptsUs, false)
+                        5 -> { // IDR keyframe slice
+                            auIsKey = true
+                            auHasSlice = true
+                            auBuf.write(START_CODE)
+                            auBuf.write(nal)
                         }
-                        else -> {
-                            if (gotKeyFrame) feedNalu(nal, ptsUs, false)
+                        in 1..4 -> { // Non-IDR slice
+                            auHasSlice = true
+                            auBuf.write(START_CODE)
+                            auBuf.write(nal)
                         }
+                        else -> { /* AUD / SEI / etc. */ }
                     }
+                }
+
+                if (marker && auHasSlice) {
+                    flushAccessUnit()
                 }
             }
 
@@ -328,6 +363,7 @@ class RtspMediaCodecPlayer {
                 if (length < 12) return
                 val b0 = data[0].toInt() and 0xFF
                 if ((b0 ushr 6) != 2) return // RTP v2
+                val marker = (data[1].toInt() and 0x80) != 0
                 val pt = data[1].toInt() and 0x7F
                 if (track.payloadType in 0..127 && pt != track.payloadType) return
 
@@ -372,7 +408,7 @@ class RtspMediaCodecPlayer {
                     when {
                         nalType < 48 -> {
                             inFu = false
-                            onNalu(data.copyOfRange(offset, end), rtpTs)
+                            onNalu(data.copyOfRange(offset, end), rtpTs, marker)
                         }
                         nalType == 48 -> { // AP (Aggregation Packet)
                             inFu = false
@@ -381,7 +417,8 @@ class RtspMediaCodecPlayer {
                                 val sz = ((data[p].toInt() and 0xFF) shl 8) or (data[p + 1].toInt() and 0xFF)
                                 p += 2
                                 if (sz > 0 && p + sz <= end) {
-                                    onNalu(data.copyOfRange(p, p + sz), rtpTs)
+                                    val isLast = (p + sz >= end)
+                                    onNalu(data.copyOfRange(p, p + sz), rtpTs, marker && isLast)
                                 }
                                 p += sz
                             }
@@ -404,7 +441,7 @@ class RtspMediaCodecPlayer {
                             }
                             if (isEnd && inFu) {
                                 inFu = false
-                                onNalu(fuBuf.toByteArray(), rtpTs)
+                                onNalu(fuBuf.toByteArray(), rtpTs, marker)
                             }
                         }
                     }
@@ -415,7 +452,7 @@ class RtspMediaCodecPlayer {
                     when {
                         nalType in 1..23 -> {
                             inFu = false
-                            onNalu(data.copyOfRange(offset, end), rtpTs)
+                            onNalu(data.copyOfRange(offset, end), rtpTs, marker)
                         }
                         nalType == 24 -> { // STAP-A
                             inFu = false
@@ -424,7 +461,8 @@ class RtspMediaCodecPlayer {
                                 val sz = ((data[p].toInt() and 0xFF) shl 8) or (data[p + 1].toInt() and 0xFF)
                                 p += 2
                                 if (sz > 0 && p + sz <= end) {
-                                    onNalu(data.copyOfRange(p, p + sz), rtpTs)
+                                    val isLast = (p + sz >= end)
+                                    onNalu(data.copyOfRange(p, p + sz), rtpTs, marker && isLast)
                                 }
                                 p += sz
                             }
@@ -445,7 +483,7 @@ class RtspMediaCodecPlayer {
                             }
                             if (isEnd && inFu) {
                                 inFu = false
-                                onNalu(fuBuf.toByteArray(), rtpTs)
+                                onNalu(fuBuf.toByteArray(), rtpTs, marker)
                             }
                         }
                     }
