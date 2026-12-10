@@ -287,6 +287,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val vlc = libVlc ?: return
         val mp = mediaPlayer ?: return
         val surface = glMonitorView.getVideoSurface()
+        val useHw = isRecording // Recording streams clean 8-bit H.264 (hardware MediaCodec); standby streams 10-bit HEVC with broken [10,0] SDP (software avcodec)
         vlcExecutor.execute {
             try {
                 val vout = mp.vlcVout
@@ -297,10 +298,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 }
                 mp.stop()
                 val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
-                    setHWDecoderEnabled(false, false)
-                    addOption(":avcodec-fast")
-                    addOption(":network-caching=80")
-                    addOption(":live-caching=80")
+                    setHWDecoderEnabled(useHw, useHw)
+                    addOption(":network-caching=60")
+                    addOption(":live-caching=60")
                     addOption(":clock-jitter=0")
                     addOption(":clock-synchro=1")
                     addOption(":no-audio")
@@ -308,7 +308,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 mp.media = media
                 media.release()
                 mp.play()
-                logDebug("VLC play() -> rtsp://192.168.42.1/live")
+                logDebug("VLC play(hw=$useHw) -> rtsp://192.168.42.1/live")
             } catch (e: Exception) {
                 logDebug("VLC start err: ${e.message}")
             }
