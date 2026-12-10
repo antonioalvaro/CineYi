@@ -98,6 +98,7 @@ const toneCave = [];
 {
   const emit = w => toneCave.push(w >>> 0);
   const pc = () => TONE_CAVE_ADDR + toneCave.length * 4;
+  emit(push(0x000f));                     // push {r0, r1, r2, r3}
   emit(movw(3, MODE_FLAG_ADDR & 0xffff)); // r3 = 0x245db4 (&isHLG)
   emit(movt(3, MODE_FLAG_ADDR >>> 16));
   emit(ldrImm(3, 3, 0));                  // r3 = isHLG (0=Apple Log, 1=HLG)
@@ -112,15 +113,14 @@ const toneCave = [];
   emit(movImm(1, 0));                     // r1 = byte offset (0..508)
   const loopPc = pc();
   emit(0xe7902001);                       // ldr r2, [r0, r1]
-  emit(0xe7842001);                       // str r2, [r4, r1]      (R)
-  emit(addImm(3, 1, 0));                  // r3 = r1
-  emit(0xe2833b02);                       // add r3, r3, #0x200    (G)
-  emit(0xe7842003);                       // str r2, [r4, r3]
-  emit(0xe2833b02);                       // add r3, r3, #0x200    (B)
-  emit(0xe7842003);                       // str r2, [r4, r3]
+  emit(0xe7842001);                       // str r2, [r4, r1]      (curve_red)
+  emit(0xe0843001);                       // add r3, r4, r1
+  emit(strImm(2, 3, 0x200));              // str r2, [r3, #0x200]  (curve_green)
+  emit(strImm(2, 3, 0x400));              // str r2, [r3, #0x400]  (curve_blue)
   emit(addImm(1, 1, 4));                  // r1 += 4
-  emit(0xe3510b02);                       // cmp r1, #0x200
+  emit(0xe3510c02);                       // cmp r1, #0x200 (2 ror 24 = 0x200!)
   emit(bInsn(pc(), loopPc, 0x1));         // bne loop
+  emit(pop(0x000f));                      // pop {r0, r1, r2, r3}
   emit(bInsn(pc(), 0x241600, 0xe));       // b 0x241600
   console.log(`ToneCurve cave: ${toneCave.length} words, ends @ ${hex(pc())} (limit ${hex(LOG_LUT_ADDR)})`);
   if (pc() > LOG_LUT_ADDR) throw new Error("ToneCurve cave overflow!");
