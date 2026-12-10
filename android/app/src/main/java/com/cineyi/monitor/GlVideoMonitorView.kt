@@ -32,6 +32,8 @@ class GlVideoMonitorView @JvmOverloads constructor(
 ) : GLSurfaceView(context, attrs) {
 
     var onSurfaceReady: ((Surface) -> Unit)? = null
+    var onSurfaceSizeChanged: ((Int, Int) -> Unit)? = null
+    var onLog: ((String) -> Unit)? = null
 
     @Volatile var monitorLook: MonitorLook = MonitorLook.REC709_LOW_CONTRAST
         set(value) {
@@ -68,6 +70,7 @@ class GlVideoMonitorView @JvmOverloads constructor(
         private var surfaceTexture: SurfaceTexture? = null
         @Volatile var surface: Surface? = null
         @Volatile private var frameAvailable = false
+        @Volatile private var loggedFirstFrame = false
 
         private var viewWidth = 1
         private var viewHeight = 1
@@ -113,21 +116,30 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
             Matrix.setIdentityM(stMatrix, 0)
             val st = SurfaceTexture(texId)
+            st.setDefaultBufferSize(640, 480)
             st.setOnFrameAvailableListener(this)
             surfaceTexture = st
             val s = Surface(st)
             surface = s
-            post { onSurfaceReady?.invoke(s) }
+            post {
+                onLog?.invoke("GL surface ready (prog=$program, tex=$texId)")
+                onSurfaceReady?.invoke(s)
+            }
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
             viewWidth = width.coerceAtLeast(1)
             viewHeight = height.coerceAtLeast(1)
             GLES20.glViewport(0, 0, viewWidth, viewHeight)
+            post { onSurfaceSizeChanged?.invoke(viewWidth, viewHeight) }
         }
 
         override fun onFrameAvailable(st: SurfaceTexture?) {
             frameAvailable = true
+            if (!loggedFirstFrame) {
+                loggedFirstFrame = true
+                post { onLog?.invoke("GL first video frame received!") }
+            }
             requestRender()
         }
 
@@ -188,6 +200,12 @@ class GlVideoMonitorView @JvmOverloads constructor(
             GLES20.glAttachShader(p, v)
             GLES20.glAttachShader(p, f)
             GLES20.glLinkProgram(p)
+            val linkStatus = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, linkStatus, 0)
+            if (linkStatus[0] == 0) {
+                val info = GLES20.glGetProgramInfoLog(p)
+                post { onLog?.invoke("GL link err: $info") }
+            }
             return p
         }
 
@@ -195,6 +213,12 @@ class GlVideoMonitorView @JvmOverloads constructor(
             val s = GLES20.glCreateShader(type)
             GLES20.glShaderSource(s, src)
             GLES20.glCompileShader(s)
+            val status = IntArray(1)
+            GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, status, 0)
+            if (status[0] == 0) {
+                val info = GLES20.glGetShaderInfoLog(s)
+                post { onLog?.invoke("GL shader err ($type): $info") }
+            }
             return s
         }
     }

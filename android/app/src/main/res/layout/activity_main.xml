@@ -128,10 +128,24 @@
                 android:id="@+id/batteryText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:fontFamily="monospace"
                 android:text="BAT --%"
                 android:textColor="#FDE68A"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnLog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#374151"
+                android:fontFamily="monospace"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:text="LOG"
+                android:textColor="#93C5FD"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Top-Center Bold Recording Timer Pill -->

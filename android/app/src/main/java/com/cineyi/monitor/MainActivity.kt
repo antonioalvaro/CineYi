@@ -25,6 +25,8 @@ import androidx.appcompat.app.AppCompatActivity
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
@@ -34,6 +36,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var batteryText: TextView
     private lateinit var recTimerBanner: TextView
     private lateinit var clipCountText: TextView
+    private lateinit var btnLog: TextView
 
     // Left sidebar
     private lateinit var btnResolution: Button
@@ -65,15 +68,39 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val debugLog = ArrayDeque<String>()
+    private val vlcExecutor = Executors.newSingleThreadExecutor()
+    private val logFile: File by lazy {
+        val dir = getExternalFilesDir(null) ?: filesDir
+        File(dir, "cineyi_debug.log")
+    }
 
     private val startRtspRunnable = Runnable {
         if (yiClient.isConnected) startRtspStream()
     }
 
+    @Synchronized
     private fun logDebug(msg: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        if (debugLog.size >= 40) debugLog.removeFirst()
-        debugLog.addLast("[$ts] $msg")
+        val line = "[$ts] $msg"
+        if (debugLog.size >= 80) debugLog.removeFirst()
+        debugLog.addLast(line)
+        try {
+            logFile.appendText(line + "\n")
+        } catch (_: Exception) {}
+    }
+
+    private fun showLogDialog() {
+        val text = synchronized(this) { debugLog.joinToString("\n") }
+        AlertDialog.Builder(this)
+            .setTitle("CineYi Debug Log (${debugLog.size} lines)")
+            .setMessage(if (text.isBlank()) "(empty)" else text)
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("CineYi Debug Log", text))
+                Toast.makeText(this, "Copied ${debugLog.size} lines", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private val recTimerRunnable = object : Runnable {
@@ -102,6 +129,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         batteryText = findViewById(R.id.batteryText)
         recTimerBanner = findViewById(R.id.recTimerBanner)
         clipCountText = findViewById(R.id.clipCountText)
+        btnLog = findViewById(R.id.btnLog)
+        try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         btnResolution = findViewById(R.id.btnResolution)
         btnCrop = findViewById(R.id.btnCrop)
@@ -143,19 +172,24 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnWb.setOnClickListener { showWbPicker() }
         btnEv.setOnClickListener { showEvPicker() }
 
-        // Tap status bar to copy debug log
-        statusText.setOnClickListener {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("CineYi Debug Log", debugLog.joinToString("\n")))
-            Toast.makeText(this, "Copied debug log (${debugLog.size} lines)", Toast.LENGTH_SHORT).show()
-        }
+        // Open scrollable debug log dialog with 1-tap Copy
+        btnLog.setOnClickListener { showLogDialog() }
+        statusText.setOnClickListener { showLogDialog() }
 
         yiClient.listener = this
         bindToWifiNetwork()
         initVlc()
 
+        glMonitorView.onLog = { msg -> logDebug(msg) }
         glMonitorView.onSurfaceReady = { surface ->
             attachVlcSurface(surface)
+        }
+        glMonitorView.onSurfaceSizeChanged = { w, h ->
+            vlcExecutor.execute {
+                try {
+                    mediaPlayer?.vlcVout?.setWindowSize(w, h)
+                } catch (_: Exception) {}
+            }
         }
 
         mainHandler.postDelayed({ yiClient.connect() }, 300)
@@ -230,40 +264,64 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     private fun attachVlcSurface(surface: Surface) {
-        val mp = mediaPlayer ?: return
-        val vout = mp.vlcVout
-        if (vout.areViewsAttached()) vout.detachViews()
-        vout.setVideoSurface(surface, null)
-        vout.setWindowSize(glMonitorView.width.coerceAtLeast(640), glMonitorView.height.coerceAtLeast(480))
-        vout.attachViews()
-        logDebug("Attached libVLC -> GL SurfaceTexture")
+        val w = glMonitorView.width.coerceAtLeast(640)
+        val h = glMonitorView.height.coerceAtLeast(480)
+        vlcExecutor.execute {
+            val mp = mediaPlayer ?: return@execute
+            try {
+                val vout = mp.vlcVout
+                if (vout.areViewsAttached()) vout.detachViews()
+                vout.setVideoSurface(surface, null)
+                vout.setWindowSize(w, h)
+                vout.attachViews()
+                logDebug("Attached libVLC -> GL SurfaceTexture (${w}x${h})")
+            } catch (e: Exception) {
+                logDebug("attachVlcSurface err: ${e.message}")
+            }
+        }
     }
 
     private fun startRtspStream() {
         val vlc = libVlc ?: return
         val mp = mediaPlayer ?: return
-        if (!mp.vlcVout.areViewsAttached()) {
-            glMonitorView.getVideoSurface()?.let { attachVlcSurface(it) }
+        val surface = glMonitorView.getVideoSurface()
+        val w = glMonitorView.width.coerceAtLeast(640)
+        val h = glMonitorView.height.coerceAtLeast(480)
+        vlcExecutor.execute {
+            try {
+                val vout = mp.vlcVout
+                if (!vout.areViewsAttached() && surface != null) {
+                    vout.setVideoSurface(surface, null)
+                    vout.setWindowSize(w, h)
+                    vout.attachViews()
+                }
+                mp.stop()
+                val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
+                    setHWDecoderEnabled(false, false)
+                    addOption(":avcodec-fast")
+                    addOption(":network-caching=80")
+                    addOption(":live-caching=80")
+                    addOption(":clock-jitter=0")
+                    addOption(":clock-synchro=1")
+                    addOption(":no-audio")
+                }
+                mp.media = media
+                media.release()
+                mp.play()
+                logDebug("VLC play() -> rtsp://192.168.42.1/live")
+            } catch (e: Exception) {
+                logDebug("VLC start err: ${e.message}")
+            }
         }
-        mp.stop()
-        val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
-            setHWDecoderEnabled(false, false)
-            addOption(":avcodec-fast")
-            addOption(":network-caching=80")
-            addOption(":live-caching=80")
-            addOption(":clock-jitter=0")
-            addOption(":clock-synchro=1")
-            addOption(":no-audio")
-        }
-        mp.media = media
-        media.release()
-        mp.play()
-        logDebug("VLC play() -> rtsp://192.168.42.1/live")
     }
 
     private fun stopRtspPlayer() {
         mainHandler.removeCallbacks(startRtspRunnable)
-        mediaPlayer?.stop()
+        vlcExecutor.execute {
+            try {
+                mediaPlayer?.stop()
+            } catch (_: Exception) {}
+        }
     }
 
     private fun showResolutionPicker() {
@@ -493,10 +551,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }
         yiClient.disconnect()
-        mediaPlayer?.stop()
-        mediaPlayer?.vlcVout?.detachViews()
-        mediaPlayer?.release()
-        libVlc?.release()
+        vlcExecutor.execute {
+            try {
+                mediaPlayer?.stop()
+                mediaPlayer?.vlcVout?.detachViews()
+                mediaPlayer?.release()
+                libVlc?.release()
+            } catch (_: Exception) {}
+        }
+        vlcExecutor.shutdown()
         glMonitorView.releaseSurface()
     }
 }
