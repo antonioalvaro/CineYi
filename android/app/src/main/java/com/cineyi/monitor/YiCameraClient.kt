@@ -97,6 +97,7 @@ class YiCameraClient(
     @Volatile private var token: Int = 0
     @Volatile var isConnected: Boolean = false
         private set
+    @Volatile private var didInit10BitPool: Boolean = false
 
     fun connect() {
         disconnect()
@@ -245,11 +246,10 @@ class YiCameraClient(
                     if (rval == 0) {
                         token = json.optInt("param", 1)
                         isConnected = true
-                        listener?.onConnectionChanged(true, "Connected")
+                        didInit10BitPool = false
+                        listener?.onConnectionChanged(true, "Connected (initializing 10-bit VF...)")
                         sendJson(JSONObject().put("msg_id", 13).put("token", token))
                         sendJson(JSONObject().put("msg_id", 3).put("token", token))
-                        delay(150)
-                        sendJson(JSONObject().put("msg_id", 259).put("token", token))
                     } else {
                         listener?.onConnectionChanged(false, "Session rejected ($rval)")
                     }
@@ -267,6 +267,7 @@ class YiCameraClient(
                         var iso = "auto"
                         var wb = "auto"
                         var ev = "0"
+                        var appStatus = ""
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
                             if (item.has("video_resolution")) res = item.optString("video_resolution")
@@ -274,9 +275,27 @@ class YiCameraClient(
                             if (item.has("iq_video_iso")) iso = item.optString("iq_video_iso")
                             if (item.has("iq_video_wb")) wb = item.optString("iq_video_wb")
                             if (item.has("iq_video_ev")) ev = item.optString("iq_video_ev")
+                            if (item.has("app_status")) appStatus = item.optString("app_status")
                         }
                         if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
                         listener?.onExposureUpdated(shutter, iso, wb, ev)
+
+                        // Auto-init 10-bit standby DRAM pool before starting Wi-Fi VF (msg_id 259):
+                        // prevents Ambarella hlenc_fbmgr Expected=2371200 Got=1912320 boot-time freeze!
+                        if (!didInit10BitPool) {
+                            didInit10BitPool = true
+                            scope.launch {
+                                if (appStatus != "record" && res.isNotEmpty()) {
+                                    val tmpRes = if (res == "1920x1080 24P 16:9") "1920x1440 24P 4:3" else "1920x1080 24P 16:9"
+                                    listener?.onLog("Auto-init 10-bit VF pool ($res)...")
+                                    sendSetting("video_resolution", tmpRes)
+                                    delay(500)
+                                    sendSetting("video_resolution", res)
+                                    delay(600)
+                                }
+                                sendJson(JSONObject().put("msg_id", 259).put("token", token))
+                            }
+                        }
                     }
                 }
                 2 -> {
