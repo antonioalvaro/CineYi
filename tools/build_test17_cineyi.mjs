@@ -6,7 +6,7 @@ import fs from "fs";
 //     Zero Sharpening, Chroma-Only TNR, Apple Log + IMX377->Rec.2020,
 //     BT.2020 Full-Range YUV, 2.7K 4:3 Open-Gate True 24.000 fps)
 //   - Bitrate: 150 Mbps (rock-solid on Lexar V30 U3 + Wi-Fi dual stream)
-//   - Wi-Fi Preview: dual 1 + duals 1 + 960x720 (4:3) 6 Mbps Short-GOP (N=8, IDR=8) Secondary H.264
+//   - Wi-Fi Preview: dual 1 + duals 1 + 960x720 (4:3) 3 Mbps Short-GOP (N=4, IDR=4) Secondary H.264
 //   - NEW: Hardware Highlight Chroma Roll-Off (AmbaDSP_ImgSetChromaScale @ 0x241aac)
 //     tapers chroma smoothly from 100% -> ~5% across top 19% luminance (idx 104..127)
 //     for clean neutral filmic white highlights without digital pink/cyan clipping!
@@ -67,14 +67,14 @@ const insertIdx = lines.findIndex(l => l.startsWith("t dsp cfg"));
 const extra = [
   // Ensure USB mode is MSC (not UVC/UAVC, which hijacks VideoEncPri via uvcd_fifo_start and blocks MP4 muxer!)
   "t app test chg_usbmode msc",
-  // Secondary H.264 Wi-Fi Preview: Short-GOP (N=8, IDR=8, zero B-frames) + 6 Mbps (0x005b8d80) + 960x720 (4:3)
-  "writel 0x00aa8874 0x00000008",
-  "writel 0x00aa8890 0x00000008",
-  "writel 0x000488d4 0xe3080d80", // REC_START: movw r0, #0x8d80 (6 Mbps)
-  "writel 0x000488d8 0xe340005b", // REC_START: movt r0, #0x5b
-  "writel 0x0004c590 0xe3080d80", // VF_START:  movw r0, #0x8d80 (6 Mbps)
-  "writel 0x0004c594 0xe340005b", // VF_START:  movt r0, #0x5b
-  "writel 0x00aa8850 0x005b8d80", // Secondary AverageBitrate = 6,000,000 bps
+  // Secondary H.264 Wi-Fi Preview: Short-GOP (N=4, IDR=4, zero B-frames) + 3 Mbps (0x002dc6c0) + 960x720 (4:3)
+  "writel 0x00aa8874 0x00000004",
+  "writel 0x00aa8890 0x00000004",
+  "writel 0x000488d4 0xe30c06c0", // REC_START: movw r0, #0xc6c0 (3 Mbps)
+  "writel 0x000488d8 0xe340002d", // REC_START: movt r0, #0x2d
+  "writel 0x0004c590 0xe30c06c0", // VF_START:  movw r0, #0xc6c0 (3 Mbps)
+  "writel 0x0004c594 0xe340002d", // VF_START:  movt r0, #0x2d
+  "writel 0x00aa8850 0x002dc6c0", // Secondary AverageBitrate = 3,000,000 bps
   "writel 0x00143880 0xe3a02d0f", // 4:3 secondary width  = 960 (0x3c0)
   "writel 0x00143884 0xe3a03e2d", // 4:3 secondary height = 720 (0x2d0)
   "writel 0x00143888 0xeafffe0a", // b 0x1430b8 (skip stock mov r3, #480)
