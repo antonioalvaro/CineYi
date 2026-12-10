@@ -805,6 +805,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             sizeBytes = fileSize,
             durationSec = recSeconds,
             preset = currentPreset,
+            colorProfile = if (isHlgProfile) "HLG" else "Apple Log",
             shutterAngle = currentShutterAngle.label,
             shutterYi = currentShutterYi,
             iso = currentIso,

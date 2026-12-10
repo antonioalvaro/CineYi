@@ -14,6 +14,7 @@ data class ClipMetaRecord(
     val timestampMs: Long,
     val isoTime: String,
     val resolution: String,
+    val colorProfile: String,
     val fps: Int,
     val shutterAngle: String,
     val shutterYi: String,
@@ -43,6 +44,7 @@ class ClipMetadataLogger(context: Context) {
         sizeBytes: Long,
         durationSec: Int,
         preset: VideoPreset,
+        colorProfile: String,
         shutterAngle: String,
         shutterYi: String,
         iso: String,
@@ -64,6 +66,7 @@ class ClipMetadataLogger(context: Context) {
             timestampMs = nowMs,
             isoTime = isoFmt.format(now),
             resolution = preset.label,
+            colorProfile = colorProfile,
             fps = preset.fps,
             shutterAngle = shutterAngle,
             shutterYi = shutterYi,
@@ -79,6 +82,7 @@ class ClipMetadataLogger(context: Context) {
             .put("timestamp_ms", record.timestampMs)
             .put("iso_time", record.isoTime)
             .put("resolution", record.resolution)
+            .put("color_profile", record.colorProfile)
             .put("fps", record.fps)
             .put("shutter_angle", record.shutterAngle)
             .put("shutter_yi", record.shutterYi)
