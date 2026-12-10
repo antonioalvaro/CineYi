@@ -429,6 +429,15 @@ lines.push("writel 0x00a972cc 0x0004e200");
 lines.push("writel 0x001b8c08 0xe3a00000");
 lines.push("writel 0x001b8c0c 0xe12fff1e");
 
+// ALC5633 Pre-ADC Analog Audio: Disable Hardware ALC/AGC (0xe400/0xe800 -> 0xa000)
+// and set clean fixed pre-ADC Analog PGA (reg 0x12: 0x11 -> 0x0e, zero pumping & safe headroom)
+lines.push("writel 0x00498868 0xe3a02a0a");
+lines.push("writel 0x00498a58 0xe3a02a0a");
+lines.push("writel 0x00498aa8 0xe3a02a0a");
+lines.push("writel 0x00498840 0xe3a0200e");
+lines.push("writel 0x00498a30 0xe3a0200e");
+lines.push("writel 0x00498a88 0xe3a0200e");
+
 // 10-bit DSP + H.265 + Dual Stream commands
 lines.push("t dsp cfg vdointc2y10bit 1");
 lines.push("t dsp cfg vdoextc2y10bit 1");

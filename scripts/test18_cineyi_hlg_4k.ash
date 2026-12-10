@@ -538,6 +538,12 @@ writel 0x00a972b0 0x0004e200
 writel 0x00a972cc 0x0004e200
 writel 0x001b8c08 0xe3a00000
 writel 0x001b8c0c 0xe12fff1e
+writel 0x00498868 0xe3a02a0a
+writel 0x00498a58 0xe3a02a0a
+writel 0x00498aa8 0xe3a02a0a
+writel 0x00498840 0xe3a0200e
+writel 0x00498a30 0xe3a0200e
+writel 0x00498a88 0xe3a0200e
 t dsp cfg vdointc2y10bit 1
 t dsp cfg vdoextc2y10bit 1
 t dsp cfg vdomctf10bit 1

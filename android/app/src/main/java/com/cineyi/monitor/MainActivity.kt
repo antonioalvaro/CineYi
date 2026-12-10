@@ -1,9 +1,11 @@
 package com.cineyi.monitor
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
@@ -28,6 +30,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
@@ -50,11 +54,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     // Top / Left floating pills
     private lateinit var btnResolution: TextView
     private lateinit var btnColorProfile: TextView
+    private lateinit var btnMic: TextView
     private lateinit var btnCrop: TextView
     private lateinit var btnDesqueeze: TextView
     private lateinit var btnLook: TextView
     private lateinit var btnFalseColor: TextView
     private lateinit var btnPreview: TextView
+    private lateinit var btnWav: TextView
     private lateinit var btnWifi: TextView
     private lateinit var btnReconnect: TextView
 
@@ -68,12 +74,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private val yiClient = YiCameraClient()
     private lateinit var clipLogger: ClipMetadataLogger
     private lateinit var controllerMapper: ControllerMapper
+    private lateinit var wavRecorder: SyncedWavRecorder
     private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var useTcpRtsp = false
 
     private var isRecording = false
     private var isHlgProfile = false
+    private var currentMicLevel = "high"
+    private var wavRecEnabled = false
     private var previewEnabled = true
     private var desqueeze133 = false
     private var falseColorEnabled = false
@@ -145,6 +154,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         clipLogger = ClipMetadataLogger(this)
         controllerMapper = ControllerMapper(this)
+        wavRecorder = SyncedWavRecorder(this)
 
         glMonitorView = findViewById(R.id.glMonitorView)
         cropOverlay = findViewById(R.id.cropOverlay)
@@ -164,11 +174,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         btnResolution = findViewById(R.id.btnResolution)
         btnColorProfile = findViewById(R.id.btnColorProfile)
+        btnMic = findViewById(R.id.btnMic)
         btnCrop = findViewById(R.id.btnCrop)
         btnDesqueeze = findViewById(R.id.btnDesqueeze)
         btnLook = findViewById(R.id.btnLook)
         btnFalseColor = findViewById(R.id.btnFalseColor)
         btnPreview = findViewById(R.id.btnPreview)
+        btnWav = findViewById(R.id.btnWav)
         btnWifi = findViewById(R.id.btnWifi)
         btnReconnect = findViewById(R.id.btnReconnect)
 
@@ -193,6 +205,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             updateColorProfileUi()
             yiClient.setSetting("video_flat_color", if (isHlgProfile) "yi" else "flat")
         }
+        btnMic.setOnClickListener { cycleMicLevel() }
+        btnWav.setOnClickListener { toggleWavRec() }
         btnCrop.setOnClickListener {
             applyFrameMask(cropOverlay.frameMask.next())
         }
@@ -361,6 +375,52 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun updateColorProfileUi() {
         btnColorProfile.text = if (isHlgProfile) "HLG" else "LOG"
         btnColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
+    }
+
+    private fun cycleMicLevel() {
+        val idx = YI_MIC_OPTIONS.indexOf(currentMicLevel)
+        currentMicLevel = YI_MIC_OPTIONS[(idx + 1) % YI_MIC_OPTIONS.size]
+        updateMicUi()
+        yiClient.setSetting("mic_level", currentMicLevel)
+    }
+
+    private fun updateMicUi() {
+        val label = when (currentMicLevel.lowercase()) {
+            "high" -> "MIC HI"
+            "low" -> "MIC LO"
+            else -> "MIC OFF"
+        }
+        btnMic.text = label
+        btnMic.setTextColor(if (currentMicLevel == "mute") Color.parseColor("#FCA5A5") else Color.parseColor("#E5E7EB"))
+    }
+
+    private fun toggleWavRec() {
+        if (!wavRecEnabled) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                return
+            }
+            wavRecEnabled = true
+        } else {
+            wavRecEnabled = false
+            wavRecorder.stop()
+        }
+        updateWavUi()
+    }
+
+    private fun updateWavUi() {
+        btnWav.text = if (wavRecEnabled) "WAV ON" else "WAV OFF"
+        btnWav.setBackgroundResource(if (wavRecEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnWav.setTextColor(if (wavRecEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#9CA3AF"))
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            wavRecEnabled = true
+            updateWavUi()
+            Toast.makeText(this, "Synced 48kHz WAV REC enabled", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateLookUi() {
@@ -677,6 +737,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
                 recSeconds = 0
+                if (wavRecEnabled) wavRecorder.start { msg -> runOnUiThread { logDebug(msg) } }
                 btnRecord.setBackgroundResource(R.drawable.bg_rec_active)
                 btnRecord.text = ""
                 recTimerBanner.text = "● REC 00:00"
@@ -686,6 +747,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 remoteStateBadge.setTextColor(Color.parseColor("#EF4444"))
                 mainHandler.postDelayed(recTimerRunnable, 1000)
             } else {
+                wavRecorder.stop()
                 btnRecord.setBackgroundResource(R.drawable.bg_rec_idle)
                 btnRecord.text = "REC"
                 recTimerBanner.visibility = View.GONE
@@ -717,6 +779,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
     }
 
+    override fun onMicLevelUpdated(micLevel: String) {
+        runOnUiThread {
+            currentMicLevel = micLevel
+            updateMicUi()
+        }
+    }
+
     override fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String) {
         runOnUiThread {
             currentShutterYi = shutter
@@ -742,12 +811,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             wb = currentWb,
             ev = currentEv
         )
+        val wavName = if (wavRecEnabled) wavRecorder.renameLastToClip(rec.suggestedName) else null
         runOnUiThread {
             val count = clipLogger.countExisting()
             clipCountText.text = "CLIPS\n$count"
             remoteClipsChip.text = "CLIPS: $count"
-            logDebug("LOGGED: ${rec.clipName} -> ${rec.suggestedName}")
-            Toast.makeText(this, "Saved meta: ${rec.clipName}", Toast.LENGTH_SHORT).show()
+            val extra = if (wavName != null) " + $wavName" else ""
+            logDebug("LOGGED: ${rec.clipName} -> ${rec.suggestedName}$extra")
+            Toast.makeText(this, "Saved: ${rec.clipName}$extra", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -805,6 +876,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         try { wifiLock?.release() } catch (_: Exception) {}
         wifiLock = null
         yiClient.disconnect()
+        wavRecorder.stop()
         rtspPlayer.stop()
         glMonitorView.releaseSurface()
     }
