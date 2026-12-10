@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     // Top / Left floating pills
     private lateinit var btnResolution: TextView
+    private lateinit var btnColorProfile: TextView
     private lateinit var btnCrop: TextView
     private lateinit var btnDesqueeze: TextView
     private lateinit var btnLook: TextView
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var useTcpRtsp = false
 
     private var isRecording = false
+    private var isHlgProfile = false
     private var previewEnabled = true
     private var desqueeze133 = false
     private var falseColorEnabled = false
@@ -161,6 +163,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         btnResolution = findViewById(R.id.btnResolution)
+        btnColorProfile = findViewById(R.id.btnColorProfile)
         btnCrop = findViewById(R.id.btnCrop)
         btnDesqueeze = findViewById(R.id.btnDesqueeze)
         btnLook = findViewById(R.id.btnLook)
@@ -185,6 +188,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         // Left / Top handlers
         btnResolution.setOnClickListener { showResolutionPicker() }
+        btnColorProfile.setOnClickListener {
+            isHlgProfile = !isHlgProfile
+            updateColorProfileUi()
+            yiClient.setSetting("video_flat_color", if (isHlgProfile) "yi" else "flat")
+        }
         btnCrop.setOnClickListener {
             applyFrameMask(cropOverlay.frameMask.next())
         }
@@ -348,6 +356,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun updateColorProfileUi() {
+        btnColorProfile.text = if (isHlgProfile) "HLG" else "LOG"
+        btnColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
     }
 
     private fun updateLookUi() {
@@ -694,6 +707,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 btnResolution.text = yiValue
                 remoteResChip.text = yiValue
             }
+        }
+    }
+
+    override fun onColorProfileUpdated(isHlg: Boolean) {
+        runOnUiThread {
+            isHlgProfile = isHlg
+            updateColorProfileUi()
         }
     }
 

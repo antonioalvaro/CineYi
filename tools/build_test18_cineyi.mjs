@@ -1,0 +1,443 @@
+import fs from "fs";
+
+// ============================================================================
+// CineYi Test #18 Builder (Z18V13L_1.4.14):
+//   - 4K (3840x2160):      10-bit HEVC Main 10, Long-GOP (M=1, N=12), 190 Mbps
+//   - 2.7K (4:3 & 16:9):   10-bit HEVC Main 10, All-I   (M=1, N=1),  175 Mbps
+//   - 2.7K 4:3 Open-Gate:  2720x2032 @ True 24.000 fps (remapped 1440p 24p slot)
+//   - Color Profiles (both share true IMX377->Rec.2020 3D CC + BT.2020 Full-Range YUV):
+//       * Flat Color  -> Official Apple Log (Rec.2020) + Highlight Chroma Roll-Off (idx 76..89)
+//       * Yi Color    -> Official ITU-R BT.2100 HLG (Rec.2020) (stock top-end chroma roll-off)
+//   - Clean Sensor Detail: Zero spatial/luma NR, zero digital sharpening, Chroma-Only TNR (ADJ ON)
+//   - Wi-Fi Live Preview:  960x720 (4:3) @ 3.5 Mbps All-I Secondary H.264 (dual 1 + duals 1)
+//   - Audio:               320 kbps 48 kHz Stereo AAC-LC + Audio EQ Bypass
+//   - USB Mode:            Forced MSC (prevents UVC NVRAM lockup)
+// ============================================================================
+
+const hex = n => "0x" + (n >>> 0).toString(16).padStart(8, "0");
+
+// --- ARMv7 Encoder Helpers ---
+const bInsn = (pc, dst, cond = 0xe) =>
+  (((cond << 28) | 0x0a000000 | (((dst - (pc + 8)) >> 2) & 0x00ffffff)) >>> 0);
+const movw = (rd, imm16) =>
+  ((0xe3000000 | ((imm16 & 0xf000) << 4) | (rd << 12) | (imm16 & 0xfff)) >>> 0);
+const movt = (rd, imm16) =>
+  ((0xe3400000 | ((imm16 & 0xf000) << 4) | (rd << 12) | (imm16 & 0xfff)) >>> 0);
+const movImm = (rd, imm8, rot = 0) =>
+  ((0xe3a00000 | (rd << 12) | ((rot & 0xf) << 8) | (imm8 & 0xff)) >>> 0);
+const ldrImm = (rt, rn, off) =>
+  ((0xe5900000 | (rn << 16) | (rt << 12) | (off & 0xfff)) >>> 0);
+const strImm = (rt, rn, off) =>
+  ((0xe5800000 | (rn << 16) | (rt << 12) | (off & 0xfff)) >>> 0);
+const strPost = (rt, rn, off) =>
+  ((0xe4800000 | (rn << 16) | (rt << 12) | (off & 0xfff)) >>> 0);
+const ldrPost = (rt, rn, off) =>
+  ((0xe4900000 | (rn << 16) | (rt << 12) | (off & 0xfff)) >>> 0);
+const addImm = (rd, rn, imm8) =>
+  ((0xe2800000 | (rn << 16) | (rd << 12) | (imm8 & 0xff)) >>> 0);
+const subImm = (rd, rn, imm8) =>
+  ((0xe2400000 | (rn << 16) | (rd << 12) | (imm8 & 0xff)) >>> 0);
+const cmpImm = (rn, imm8) =>
+  ((0xe3500000 | (rn << 16) | (imm8 & 0xff)) >>> 0);
+const push = regMask => ((0xe92d0000 | regMask) >>> 0);
+const pop = regMask => ((0xe8bd0000 | regMask) >>> 0);
+
+// --- Memory Map inside dead debug-print cave (0x245940..0x246474) ---
+const MCTF_CAVE_ADDR = 0x245940; // 15 words
+const TONE_CAVE_ADDR = 0x245980; // Dual-profile ToneCurve cave
+const LOG_LUT_ADDR   = 0x245a00; // 128 words (Apple Log 12-bit LUT)
+const CC_CAVE_ADDR   = 0x245c00; // IMX377->Rec.2020 3D CC generator + Flat/Yi detector
+const CC_DATA_ADDR   = 0x245d80; // 14 words ([12]=stock Flat marker, [13]=isHLG flag @ 0x245db4)
+const MODE_FLAG_ADDR = 0x245db4; // 0 = Flat (Apple Log), 1 = Yi Color (HLG)
+const GOP_CAVE_ADDR  = 0x245dc0; // 7 words (4K -> N=12 Long-GOP, 2.7K/1080p -> N=1 All-I)
+const HLG_LUT_ADDR   = 0x245e00; // 128 words (ITU-R BT.2100 HLG 12-bit LUT)
+const CS_CAVE_ADDR   = 0x246000; // 22 words (Highlight Chroma Roll-Off, Apple Log only)
+const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
+
+// --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
+const R0 = -0.05641088, Rt = 0.01, cAL = 47.28711236;
+const beta = 0.00964052, gamma = 0.08550479, delta = 0.69336945;
+function appleLogFwd(R) {
+  if (R < R0) return 0;
+  if (R < Rt) return cAL * (R - R0) * (R - R0);
+  return gamma * Math.log2(R + beta) + delta;
+}
+function packLut256(fn) {
+  const u16 = [];
+  for (let i = 0; i < 256; i++) {
+    const lin = Math.pow(i / 255.0, 2.2);
+    const v = Math.max(0, Math.min(1, fn(lin)));
+    u16.push(Math.round(v * 4095));
+  }
+  const u32 = [];
+  for (let i = 0; i < 256; i += 2) {
+    u32.push(((u16[i + 1] << 16) | u16[i]) >>> 0);
+  }
+  return { u16, u32 };
+}
+
+const appleLogLut = packLut256(appleLogFwd);
+
+// --- 1B. Official ITU-R BT.2100 HLG Tone Curve (256 x uint16, 12-bit 0..4095) ---
+// E_scale = 0.55 maps 18% mid-grey (0.18 -> 0.099) to ~54% IRE (broadcast HLG mid-grey)
+// and sensor clip (1.0 -> 0.55) to ~89% IRE for rich, natural SDR/HDR viewing straight out of camera.
+const aHlg = 0.17883277, bHlg = 0.28466892, cHlg = 0.55991073;
+function hlgFwd(lin) {
+  const E = lin * 0.55;
+  if (E <= 0) return 0;
+  if (E <= 1 / 12) return Math.sqrt(3 * E);
+  return aHlg * Math.log(12 * E - bHlg) + cHlg;
+}
+const hlgLut = packLut256(hlgFwd);
+
+console.log(`Apple Log: [0]=${appleLogLut.u16[0]} (${(appleLogLut.u16[0]/40.95).toFixed(1)}%), mid18=${appleLogLut.u16[117]} (${(appleLogLut.u16[117]/40.95).toFixed(1)}%), [255]=${appleLogLut.u16[255]} (${(appleLogLut.u16[255]/40.95).toFixed(1)}%)`);
+console.log(`BT.2100 HLG: [0]=${hlgLut.u16[0]} (${(hlgLut.u16[0]/40.95).toFixed(1)}%), mid18=${hlgLut.u16[117]} (${(hlgLut.u16[117]/40.95).toFixed(1)}%), [255]=${hlgLut.u16[255]} (${(hlgLut.u16[255]/40.95).toFixed(1)}%)`);
+
+// --- 2. Dual-Profile ToneCurve Cave @ 0x245980 (hooked from 0x2415ec) ---
+const toneCave = [];
+{
+  const emit = w => toneCave.push(w >>> 0);
+  const pc = () => TONE_CAVE_ADDR + toneCave.length * 4;
+  emit(movw(3, MODE_FLAG_ADDR & 0xffff)); // r3 = 0x245db4 (&isHLG)
+  emit(movt(3, MODE_FLAG_ADDR >>> 16));
+  emit(ldrImm(3, 3, 0));                  // r3 = isHLG (0=Apple Log, 1=HLG)
+  emit(cmpImm(3, 0));
+  emit(movw(0, LOG_LUT_ADDR & 0xffff));   // default r0 = LOG_LUT_ADDR (0x245a00)
+  emit(movt(0, LOG_LUT_ADDR >>> 16));
+  const beqCopyIdx = toneCave.length; emit(0); // beq do_copy (if Flat -> Apple Log)
+  emit(movw(0, HLG_LUT_ADDR & 0xffff));   // else r0 = HLG_LUT_ADDR (0x245e00)
+  emit(movt(0, HLG_LUT_ADDR >>> 16));
+  const copyPc = pc();
+  toneCave[beqCopyIdx] = bInsn(TONE_CAVE_ADDR + beqCopyIdx * 4, copyPc, 0x0);
+  emit(movImm(1, 0));                     // r1 = byte offset (0..508)
+  const loopPc = pc();
+  emit(0xe7902001);                       // ldr r2, [r0, r1]
+  emit(0xe7842001);                       // str r2, [r4, r1]      (R)
+  emit(addImm(3, 1, 0));                  // r3 = r1
+  emit(0xe2833b02);                       // add r3, r3, #0x200    (G)
+  emit(0xe7842003);                       // str r2, [r4, r3]
+  emit(0xe2833b02);                       // add r3, r3, #0x200    (B)
+  emit(0xe7842003);                       // str r2, [r4, r3]
+  emit(addImm(1, 1, 4));                  // r1 += 4
+  emit(0xe3510b02);                       // cmp r1, #0x200
+  emit(bInsn(pc(), loopPc, 0x1));         // bne loop
+  emit(bInsn(pc(), 0x241600, 0xe));       // b 0x241600
+  console.log(`ToneCurve cave: ${toneCave.length} words, ends @ ${hex(pc())} (limit ${hex(LOG_LUT_ADDR)})`);
+  if (pc() > LOG_LUT_ADDR) throw new Error("ToneCurve cave overflow!");
+}
+const bToneToCave = bInsn(0x2415ec, TONE_CAVE_ADDR, 0xe);
+
+// --- 3. BT.2020 Full-Range RGB->YUV Matrix Cave @ 0x241960 (hooked from 0x241928) ---
+const yuvCave = [];
+{
+  const emit = w => yuvCave.push(w >>> 0);
+  const storeSigned = (off, val) => {
+    const v = val & 0xffff;
+    emit(movw(3, v));
+    if (val < 0) emit(movt(3, 0xffff));
+    emit(strImm(3, 4, off));
+  };
+  storeSigned(0x00,  269); storeSigned(0x04,  694); storeSigned(0x08,   61);
+  storeSigned(0x0c, -143); storeSigned(0x10, -369); storeSigned(0x14,  512);
+  storeSigned(0x18,  512); storeSigned(0x1c, -471); storeSigned(0x20,  -41);
+  emit(bInsn(YUV_CAVE_ADDR + yuvCave.length * 4, 0x24193c, 0xe));
+}
+const bYuvToCave = bInsn(0x241928, YUV_CAVE_ADDR, 0xe);
+
+// --- 4. IMX377 -> Rec.2020 3D CC LUT Cave @ 0x245c00 + Flat/Yi Detector ---
+const ccData = [
+  978, 89, -43,
+  100, 1151, -227,
+  69, -183, 1138,
+  4652,        // [9]  scale factor: (v * 4652) >> 10
+  1046529,     // [10] max squared (1023^2)
+  0x22188621,  // [11] our patched marker at node (8,8,8)
+  0x1b36cdb3,  // [12] stock Flat Color node (8,8,8)
+  0            // [13] isHLG flag @ 0x245db4 (0=Flat/AppleLog, 1=Yi/HLG)
+].map(v => v >>> 0);
+
+const ccCave = [];
+{
+  const emit = w => ccCave.push(w >>> 0);
+  const pc = () => CC_CAVE_ADDR + ccCave.length * 4;
+
+  emit(ldrImm(3, 5, 4));                 // ldr r3, [r5, #4] (MatrixThreeDTableUpdate)
+  emit(cmpImm(3, 0));
+  const beqExit1Idx = ccCave.length; emit(0);
+  emit(ldrImm(3, 5, 12));                // ldr r3, [r5, #12] (pCcThreeD)
+  emit(cmpImm(3, 0));
+  const beqExit2Idx = ccCave.length; emit(0);
+
+  emit(push(0x47ff));                    // push {r0-r10, lr}
+  emit(movw(8, CC_DATA_ADDR & 0xffff));  // r8 = CC_DATA_ADDR (0x245d80)
+  emit(movt(8, CC_DATA_ADDR >>> 16));
+
+  // Read node (8,8,8) at pCcThreeD + 0x22a0:
+  emit(movw(9, 0x22a0));
+  emit(0xe793a009);                      // ldr r10, [r3, r9]
+  emit(ldrImm(9, 8, 44));                // ldr r9, [r8, #44] (our marker 0x22188621)
+  emit(0xe15a0009);                      // cmp r10, r9
+  const beqDoneIdx = ccCave.length; emit(0); // beq done_pop (already patched!)
+
+  // Detect Flat (0x1b36cdb3 -> isHLG=0) vs Yi Color (other -> isHLG=1) before overwriting!
+  emit(ldrImm(9, 8, 48));                // ldr r9, [r8, #48] (stock Flat 0x1b36cdb3)
+  emit(0xe15a0009);                      // cmp r10, r9
+  emit(0x03a09000);                      // moveq r9, #0 (Flat -> Apple Log)
+  emit(0x13a09001);                      // movne r9, #1 (Yi Color -> HLG)
+  emit(strImm(9, 8, 52));                // str r9, [r8, #52] (0x245db4 = isHLG)
+
+  emit(addImm(0, 3, 128));               // r0 = pCcThreeD + 128
+  emit(movImm(1, 0));                    // r1 = 0 (r)
+  const loopR = pc();
+  emit(0xe0040191);                      // mul r4, r1, r1
+  emit(movImm(2, 0));                    // r2 = 0 (g)
+  const loopG = pc();
+  emit(0xe0050292);                      // mul r5, r2, r2
+  emit(movImm(3, 0));                    // r3 = 0 (b)
+  const loopB = pc();
+  emit(0xe0060393);                      // mul r6, r3, r3
+
+  emit(movImm(9, 0));                    // R row
+  const bl0 = ccCave.length; emit(0);
+  emit(0xe1a07009);                      // mov r7, r9
+  emit(movImm(9, 12));                   // G row
+  const bl1 = ccCave.length; emit(0);
+  emit(0xe1877509);                      // orr r7, r7, r9, lsl #10
+  emit(movImm(9, 24));                   // B row
+  const bl2 = ccCave.length; emit(0);
+  emit(0xe1877a09);                      // orr r7, r7, r9, lsl #20
+  emit(strPost(7, 0, 4));                // str r7, [r0], #4
+
+  emit(addImm(3, 3, 1));
+  emit(cmpImm(3, 16));
+  emit(bInsn(pc(), loopB, 0x1));
+  emit(addImm(2, 2, 1));
+  emit(cmpImm(2, 16));
+  emit(bInsn(pc(), loopG, 0x1));
+  emit(addImm(1, 1, 1));
+  emit(cmpImm(1, 16));
+  emit(bInsn(pc(), loopR, 0x1));
+
+  const donePopPc = pc();
+  emit(pop(0x47ff));                     // pop {r0-r10, lr}
+  const exitNoPopPc = pc();
+  emit(bInsn(pc(), 0x241804, 0xe));      // b 0x241804
+
+  // Subroutine chan_eval:
+  const chanEvalPc = pc();
+  emit(0xe088a009);                      // add r10, r8, r9
+  emit(ldrImm(12, 10, 0));
+  emit(0xe009049c);                      // mul r9, ip, r4
+  emit(ldrImm(12, 10, 4));
+  emit(0xe029959c);                      // mla r9, ip, r5, r9
+  emit(ldrImm(12, 10, 8));
+  emit(0xe029969c);                      // mla r9, ip, r6, r9
+  emit(cmpImm(9, 0));
+  emit(0xb3a09000);                      // movlt r9, #0
+  emit(ldrImm(12, 8, 36));               // 4652
+  emit(0xe0090c99);                      // mul r9, r9, ip
+  emit(0xe1a09529);                      // lsr r9, r9, #10
+  emit(ldrImm(12, 8, 40));               // 1046529
+  emit(0xe159000c);
+  emit(0x81a0900c);
+  emit(push(0x0010));                    // push {r4}
+  emit(movImm(10, 0));
+  emit(0xe3a0cc02);                      // mov ip, #512
+  const sqrtLoop = pc();
+  emit(0xe18a400c);                      // orr r4, r10, ip
+  emit(0xe0040494);                      // mul r4, r4, r4
+  emit(0xe1540009);
+  emit(0x918aa00c);
+  emit(0xe1b0c0a0 | 12);                 // movs ip, ip, lsr #1
+  emit(bInsn(pc(), sqrtLoop, 0x1));
+  emit(0xe1a0900a);
+  emit(pop(0x0010));
+  emit(0xe12fff1e);                      // bx lr
+
+  ccCave[beqExit1Idx] = bInsn(CC_CAVE_ADDR + beqExit1Idx * 4, exitNoPopPc, 0x0);
+  ccCave[beqExit2Idx] = bInsn(CC_CAVE_ADDR + beqExit2Idx * 4, exitNoPopPc, 0x0);
+  ccCave[beqDoneIdx]  = bInsn(CC_CAVE_ADDR + beqDoneIdx  * 4, donePopPc,   0x0);
+  const blInsn = fromIdx => {
+    const fromPc = CC_CAVE_ADDR + fromIdx * 4;
+    return (0xeb000000 | (((chanEvalPc - (fromPc + 8)) >> 2) & 0x00ffffff)) >>> 0;
+  };
+  ccCave[bl0] = blInsn(bl0);
+  ccCave[bl1] = blInsn(bl1);
+  ccCave[bl2] = blInsn(bl2);
+
+  console.log(`CC cave: ${ccCave.length} words, ends @ ${hex(pc())} (limit ${hex(CC_DATA_ADDR)})`);
+  if (pc() > CC_DATA_ADDR) throw new Error("CC cave overflowed into CC_DATA_ADDR!");
+}
+const bCcToCave = bInsn(0x2417f0, CC_CAVE_ADDR, 0xe);
+
+// --- 5. Per-Resolution GOP Cave @ 0x245dc0 (hooked from 0x13f2d4) ---
+// At 0x13f2d4: r0, r1 (after strh), r3 (after strh), CPSR are all dead!
+// [fp, #-0x160] = pVideoResInfo; [pRes + 4] = uint16 EncodeWidth.
+// If EncodeWidth >= 3840 (4K) -> GopN = 12 (Long-GOP, M=1 zero B-frames).
+// Else (2.7K / 1080p)         -> GopN = 1  (All-I!).
+const gopCave = [];
+{
+  const emit = w => gopCave.push(w >>> 0);
+  const pc = () => GOP_CAVE_ADDR + gopCave.length * 4;
+  emit(0xe51b0160);                      // ldr  r0, [fp, #-0x160]
+  emit(0xe1d000b4);                      // ldrh r0, [r0, #4]      (EncodeWidth)
+  emit(0xe3500c0f);                      // cmp  r0, #0x0f00       (3840)
+  emit(0x23a0100c);                      // movhs r1, #12          (4K: Long-GOP N=12)
+  emit(0x33a01001);                      // movlo r1, #1           (2.7K/1080p: All-I N=1)
+  emit(0xe1c310b0);                      // strh r1, [r3, #0]      (store GopN)
+  emit(bInsn(pc(), 0x13f2d8, 0xe));      // b 0x13f2d8
+  console.log(`GOP cave: ${gopCave.length} words, ends @ ${hex(pc())} (limit ${hex(HLG_LUT_ADDR)})`);
+  if (pc() > HLG_LUT_ADDR) throw new Error("GOP cave overflow!");
+}
+const bGopToCave = bInsn(0x13f2d4, GOP_CAVE_ADDR, 0xe);
+
+// --- 6. Highlight Chroma Roll-Off Cave @ 0x246000 (hooked from 0x241ae0) ---
+// Only runs Apple Log idx 76..89 taper when isHLG == 0 (Flat); HLG keeps stock 104..127 curve!
+const csCave = [];
+{
+  const emit = w => csCave.push(w >>> 0);
+  const pc = () => CS_CAVE_ADDR + csCave.length * 4;
+  emit(movw(3, MODE_FLAG_ADDR & 0xffff)); // r3 = 0x245db4 (&isHLG)
+  emit(movt(3, MODE_FLAG_ADDR >>> 16));
+  emit(ldrImm(3, 3, 0));                  // r3 = isHLG
+  emit(cmpImm(3, 0));
+  emit(bInsn(pc(), 0x241af4, 0x1));       // bne 0x241af4 (if HLG, skip Apple Log taper!)
+  emit(0xe92d000f);                       // push {r0, r1, r2, r3}
+  emit(0xe3a01001);                       // mov  r1, #1
+  emit(0xe5841000);                       // str  r1, [r4, #0]       (enable = 1)
+  emit(0xe5942130);                       // ldr  r2, [r4, #0x130]   (gain_curve[75], runtime unity)
+  emit(0xe1a00222);                       // mov  r0, r2, lsr #4     (step & floor = base / 16)
+  emit(0xe2843f4d);                       // add  r3, r4, #0x134     (&gain_curve[76])
+  emit(0xe3a0100e);                       // mov  r1, #14            (idx 76..89)
+  const loop1Pc = pc();
+  emit(0xe0422000);                       // sub  r2, r2, r0
+  emit(0xe4832004);                       // str  r2, [r3], #4
+  emit(0xe2511001);                       // subs r1, r1, #1
+  emit(bInsn(pc(), loop1Pc, 0x1));        // bne  loop1
+  emit(0xe3a01026);                       // mov  r1, #38            (idx 90..127)
+  const loop2Pc = pc();
+  emit(0xe4830004);                       // str  r0, [r3], #4
+  emit(0xe2511001);                       // subs r1, r1, #1
+  emit(bInsn(pc(), loop2Pc, 0x1));        // bne  loop2
+  emit(0xe8bd000f);                       // pop  {r0, r1, r2, r3}
+  emit(bInsn(pc(), 0x241af4, 0xe));       // b    0x241af4
+  console.log(`ChromaScale cave: ${csCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("ChromaScale cave overflow!");
+}
+const bCsToCave = bInsn(0x241ae0, CS_CAVE_ADDR, 0xe);
+
+// --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
+const lines = ["sleep 12"];
+
+// 10-bit HEVC patches (0x13f2c4 stays stock; 0x13f2d4 hooks our 4K/2.7K GOP cave!)
+lines.push("writel 0x002104a8 0xea00012a");
+lines.push("writel 0x002102bc 0xe3833001");
+
+// 1440P 4:3 24fps (ResID 22) -> 2.7K 4:3 Open-Gate (2720x2032)
+lines.push("writel 0x00ac2cfc 0x07f00aa0");
+lines.push("writel 0x00acb594 0x07f00aa0");
+
+// True 24.000 fps (IMX377 VMAX & video resolution tables)
+lines.push("writel 0x0072b150 0x00001577");
+lines.push("writel 0x0072b160 0x000003e8");
+lines.push("writel 0x0072b650 0x000029da");
+lines.push("writel 0x0072b660 0x000003e8");
+lines.push("writel 0x0072b6a0 0x00002c64");
+lines.push("writel 0x0072b6b0 0x000003e8");
+lines.push("writel 0x0072b6f0 0x00000f06");
+lines.push("writel 0x0072b700 0x000003e8");
+for (const a of [
+  0x00ac2b0c, 0x00ac2bfc, 0x00ac2d04, 0x00ac30c4,
+  0x00acb3a4, 0x00acb494, 0x00acb59c, 0x00acb95c
+]) lines.push(`writel ${hex(a)} 0x000003e8`);
+
+// Bitrates: 4K = 190.0 Mbps (0x433e0000), 2.7K / 1080p = 175.0 Mbps (0x432f0000)
+for (const a of [0x00ab9c84, 0x00ab9cb4, 0x00ab9ce4, 0x00ab9da4]) {
+  lines.push(`writel ${hex(a)} 0x433e0000`);
+}
+for (const a of [
+  0x00ab9e34, 0x00ab9e64, 0x00ab9e94, 0x00ab9ec4, 0x00ab9ef4, 0x00ab9f24, 0x00ab9f54,
+  0x00aba044, 0x00aba074, 0x00aba0a4, 0x00aba0d4, 0x00aba104
+]) {
+  lines.push(`writel ${hex(a)} 0x432f0000`);
+}
+
+// Per-Resolution GOP cave + hook (4K = Long-GOP N=12, 2.7K/1080p = All-I N=1)
+gopCave.forEach((w, i) => lines.push(`writel ${hex(GOP_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x0013f2d4 ${hex(bGopToCave)}`);
+
+// VideoMctf Chroma-Only TNR cave @ 0x245940
+const mctfCave = [
+  0xe3a030ff, 0xe5853020, 0xe5853024, 0xe5853028, 0xe585302c,
+  0xe3a03000, 0xe5853174, 0xe2854902,
+  0xe5843198, 0xe58431bc, 0xe58432b8, 0xe5843324, 0xe5843390, 0xe58433b4,
+  bInsn(MCTF_CAVE_ADDR + 14 * 4, 0x245760, 0xe)
+];
+mctfCave.forEach((w, i) => lines.push(`writel ${hex(MCTF_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x0024574c ${hex(bInsn(0x24574c, MCTF_CAVE_ADDR, 0xe))}`);
+
+// Spatial NR & Sharpening disables (race-safe order)
+for (const [addr, reg] of [
+  [0x241d8c, 4], [0x242914, 5], [0x241c24, 4], [0x2422e4, 5], [0x244104, 4],
+  [0x24360c, 4], [0x244488, 4], [0x242d7c, 4], [0x242fbc, 5], [0x244f80, 4]
+]) {
+  const strb = (0xe5c03000 | (reg << 16)) >>> 0;
+  lines.push(`writel ${hex(addr + 0x10)} 0xe1a00000`);
+  lines.push(`writel ${hex(addr + 0x0c)} 0xe1a00000`);
+  lines.push(`writel ${hex(addr + 0x08)} 0xe1a00000`);
+  lines.push(`writel ${hex(addr + 0x00)} 0xe3a03000`);
+  lines.push(`writel ${hex(addr + 0x04)} ${hex(strb)}`);
+}
+
+// Dual ToneCurve LUTs (Apple Log + HLG) + cave + hook
+appleLogLut.u32.forEach((w, i) => lines.push(`writel ${hex(LOG_LUT_ADDR + i * 4)} ${hex(w)}`));
+hlgLut.u32.forEach((w, i) => lines.push(`writel ${hex(HLG_LUT_ADDR + i * 4)} ${hex(w)}`));
+toneCave.forEach((w, i) => lines.push(`writel ${hex(TONE_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x002415ec ${hex(bToneToCave)}`);
+
+// BT.2020 Full-Range RGB->YUV Matrix cave + hook
+yuvCave.forEach((w, i) => lines.push(`writel ${hex(YUV_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x00241928 ${hex(bYuvToCave)}`);
+
+// IMX377 -> Rec.2020 3D CC LUT data + cave + hook
+ccData.forEach((w, i) => lines.push(`writel ${hex(CC_DATA_ADDR + i * 4)} ${hex(w)}`));
+ccCave.forEach((w, i) => lines.push(`writel ${hex(CC_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x002417f0 ${hex(bCcToCave)}`);
+
+// Highlight Chroma Roll-Off cave + hook (Apple Log only)
+csCave.forEach((w, i) => lines.push(`writel ${hex(CS_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
+
+// Ensure USB mode is MSC
+lines.push("t app test chg_usbmode msc");
+
+// Secondary H.264 Wi-Fi Preview: 960x720 (4:3) @ 3.5 Mbps All-I (N=1, IDR=1)
+lines.push("writel 0x00aa8874 0x00000001");
+lines.push("writel 0x00aa8890 0x00000001");
+lines.push("writel 0x000488d4 0xe30607e0");
+lines.push("writel 0x000488d8 0xe3400035");
+lines.push("writel 0x0004c590 0xe30607e0");
+lines.push("writel 0x0004c594 0xe3400035");
+lines.push("writel 0x00aa8850 0x003567e0");
+lines.push("writel 0x00143880 0xe3a02d0f");
+lines.push("writel 0x00143884 0xe3a03e2d");
+lines.push("writel 0x00143888 0xeafffe0a");
+
+// 320 kbps 48 kHz Stereo AAC-LC Audio + Audio EQ Bypass
+lines.push("writel 0x00a972b0 0x0004e200");
+lines.push("writel 0x00a972cc 0x0004e200");
+lines.push("writel 0x001b8c08 0xe3a00000");
+lines.push("writel 0x001b8c0c 0xe12fff1e");
+
+// 10-bit DSP + H.265 + Dual Stream commands
+lines.push("t dsp cfg vdointc2y10bit 1");
+lines.push("t dsp cfg vdoextc2y10bit 1");
+lines.push("t dsp cfg vdomctf10bit 1");
+lines.push("t dsp cfg vdostrm10bit 1");
+lines.push("t app test record dual 1");
+lines.push("t app test record duals 1");
+lines.push("t app test record enctype 0 1");
+
+const outPath = "/config/workspace/yi4kplus-mod/scripts/test18_cineyi_hlg_4k.ash";
+fs.writeFileSync(outPath, lines.join("\n") + "\n", "utf8");
+console.log(`Wrote ${outPath} (${lines.length} commands)`);

@@ -75,6 +75,7 @@ class YiCameraClient(
         fun onStreamingStopped()
         fun onRecordingChanged(recording: Boolean)
         fun onResolutionUpdated(yiValue: String)
+        fun onColorProfileUpdated(isHlg: Boolean)
         fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String)
         fun onClipRecorded(clipPath: String, fileSize: Long)
         fun onBatteryUpdated(percent: Int)
@@ -271,6 +272,7 @@ class YiCameraClient(
                         var wb = "auto"
                         var ev = "0"
                         var appStatus = ""
+                        var flatColor = "flat"
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
                             if (item.has("video_resolution")) res = item.optString("video_resolution")
@@ -279,9 +281,11 @@ class YiCameraClient(
                             if (item.has("iq_video_wb")) wb = item.optString("iq_video_wb")
                             if (item.has("iq_video_ev")) ev = item.optString("iq_video_ev")
                             if (item.has("app_status")) appStatus = item.optString("app_status")
+                            if (item.has("video_flat_color")) flatColor = item.optString("video_flat_color")
                             if (item.has("video_standard")) isPalStandard = item.optString("video_standard").equals("PAL", ignoreCase = true)
                         }
                         if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
+                        listener?.onColorProfileUpdated(flatColor.equals("yi", ignoreCase = true))
                         listener?.onExposureUpdated(shutter, iso, wb, ev)
 
                         // Auto-init 10-bit standby DRAM pool before starting Wi-Fi VF (msg_id 259):
