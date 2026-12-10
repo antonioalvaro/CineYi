@@ -15,9 +15,8 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 enum class MonitorLook(val modeInt: Int, val label: String) {
-    REC709_LOW_CONTRAST(1, "LUT: 709"),
-    FALSE_COLOR(2, "FALSE\nCOLOR"),
-    LOG(0, "LUT: LOG");
+    REC709(1, "LUT\n709"),
+    LOG(0, "LUT\nLOG");
 
     fun next(): MonitorLook = entries[(ordinal + 1) % entries.size]
 }
@@ -35,7 +34,14 @@ class GlVideoMonitorView @JvmOverloads constructor(
     var onSurfaceSizeChanged: ((Int, Int) -> Unit)? = null
     var onLog: ((String) -> Unit)? = null
 
-    @Volatile var monitorLook: MonitorLook = MonitorLook.REC709_LOW_CONTRAST
+    @Volatile var monitorLook: MonitorLook = MonitorLook.REC709
+        set(value) {
+            field = value
+            requestRender()
+        }
+
+    /** Independent False Color toggle (overrides LUT display without losing LUT selection). */
+    @Volatile var falseColorEnabled: Boolean = false
         set(value) {
             field = value
             requestRender()
@@ -214,7 +220,8 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
             GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(uStLoc, 1, false, stMatrix, 0)
-            GLES20.glUniform1i(uModeLoc, monitorLook.modeInt)
+            val activeMode = if (falseColorEnabled) 2 else monitorLook.modeInt
+            GLES20.glUniform1i(uModeLoc, activeMode)
             GLES20.glUniform2f(uTexelSizeLoc, 1f / texWidth, 1f / texHeight)
 
             quadVerts.position(0)

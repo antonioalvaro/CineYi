@@ -21,7 +21,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -38,23 +38,28 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var clipCountText: TextView
     private lateinit var btnLog: TextView
     private lateinit var streamSpecsText: TextView
-    private lateinit var remoteModeBanner: TextView
+    private lateinit var remoteDashboard: LinearLayout
+    private lateinit var remoteTimecodeText: TextView
+    private lateinit var remoteStateBadge: TextView
+    private lateinit var remoteResChip: TextView
+    private lateinit var remoteClipsChip: TextView
 
-    // Left sidebar
-    private lateinit var btnResolution: Button
-    private lateinit var btnCrop: Button
-    private lateinit var btnDesqueeze: Button
-    private lateinit var btnLook: Button
-    private lateinit var btnPreview: Button
-    private lateinit var btnWifi: Button
-    private lateinit var btnReconnect: Button
+    // Top / Left floating pills
+    private lateinit var btnResolution: TextView
+    private lateinit var btnCrop: TextView
+    private lateinit var btnDesqueeze: TextView
+    private lateinit var btnLook: TextView
+    private lateinit var btnFalseColor: TextView
+    private lateinit var btnPreview: TextView
+    private lateinit var btnWifi: TextView
+    private lateinit var btnReconnect: TextView
 
-    // Right sidebar
-    private lateinit var btnRecord: Button
-    private lateinit var btnShutter: Button
-    private lateinit var btnIso: Button
-    private lateinit var btnWb: Button
-    private lateinit var btnEv: Button
+    // Right floating pills
+    private lateinit var btnRecord: TextView
+    private lateinit var btnShutter: TextView
+    private lateinit var btnIso: TextView
+    private lateinit var btnWb: TextView
+    private lateinit var btnEv: TextView
 
     private val yiClient = YiCameraClient()
     private lateinit var clipLogger: ClipMetadataLogger
@@ -65,6 +70,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var isRecording = false
     private var previewEnabled = true
     private var desqueeze133 = false
+    private var falseColorEnabled = false
     private var recSeconds = 0
     private var yiWifiCallback: ConnectivityManager.NetworkCallback? = null
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
@@ -115,9 +121,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         override fun run() {
             if (isRecording) {
                 recSeconds++
-                val mm = recSeconds / 60
+                val hh = recSeconds / 3600
+                val mm = (recSeconds % 3600) / 60
                 val ss = recSeconds % 60
-                recTimerBanner.text = String.format("● REC %02d:%02d", mm, ss)
+                recTimerBanner.text = String.format("● REC %02d:%02d", recSeconds / 60, ss)
+                remoteTimecodeText.text = String.format("%02d:%02d:%02d", hh, mm, ss)
                 mainHandler.postDelayed(this, 1000)
             }
         }
@@ -139,13 +147,18 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         clipCountText = findViewById(R.id.clipCountText)
         btnLog = findViewById(R.id.btnLog)
         streamSpecsText = findViewById(R.id.streamSpecsText)
-        remoteModeBanner = findViewById(R.id.remoteModeBanner)
+        remoteDashboard = findViewById(R.id.remoteDashboard)
+        remoteTimecodeText = findViewById(R.id.remoteTimecodeText)
+        remoteStateBadge = findViewById(R.id.remoteStateBadge)
+        remoteResChip = findViewById(R.id.remoteResChip)
+        remoteClipsChip = findViewById(R.id.remoteClipsChip)
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         btnResolution = findViewById(R.id.btnResolution)
         btnCrop = findViewById(R.id.btnCrop)
         btnDesqueeze = findViewById(R.id.btnDesqueeze)
         btnLook = findViewById(R.id.btnLook)
+        btnFalseColor = findViewById(R.id.btnFalseColor)
         btnPreview = findViewById(R.id.btnPreview)
         btnWifi = findViewById(R.id.btnWifi)
         btnReconnect = findViewById(R.id.btnReconnect)
@@ -157,11 +170,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnEv = findViewById(R.id.btnEv)
 
         btnResolution.text = currentPreset.label
+        remoteResChip.text = currentPreset.label
         applyFrameMask(FrameMask.ZOOM_16_9)
-        btnLook.text = glMonitorView.monitorLook.label
-        clipCountText.text = "CLIPS: ${clipLogger.countExisting()}"
+        updateLookUi()
+        val existingClips = clipLogger.countExisting()
+        clipCountText.text = "CLIPS\n$existingClips"
+        remoteClipsChip.text = "CLIPS: $existingClips"
 
-        // Left sidebar handlers
+        // Left / Top handlers
         btnResolution.setOnClickListener { showResolutionPicker() }
         btnCrop.setOnClickListener {
             applyFrameMask(cropOverlay.frameMask.next())
@@ -174,11 +190,20 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             desqueeze133 = !desqueeze133
             glMonitorView.desqueeze133 = desqueeze133
             cropOverlay.desqueeze133 = desqueeze133
-            btnDesqueeze.text = if (desqueeze133) "1.33x: ON" else "1.33x: OFF"
+            btnDesqueeze.setBackgroundResource(if (desqueeze133) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+            btnDesqueeze.setTextColor(if (desqueeze133) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
         }
         btnLook.setOnClickListener {
             glMonitorView.monitorLook = glMonitorView.monitorLook.next()
-            btnLook.text = glMonitorView.monitorLook.label
+            updateLookUi()
+        }
+        btnFalseColor.setOnClickListener {
+            falseColorEnabled = !falseColorEnabled
+            glMonitorView.falseColorEnabled = falseColorEnabled
+            cropOverlay.showFalseColorLegend = falseColorEnabled
+            btnFalseColor.text = if (falseColorEnabled) "FC ON" else "FC OFF"
+            btnFalseColor.setBackgroundResource(if (falseColorEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+            btnFalseColor.setTextColor(if (falseColorEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
         }
         btnPreview.setOnClickListener { togglePreviewMode() }
         btnWifi.setOnClickListener { connectToYiWifi() }
@@ -318,27 +343,37 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             .show()
     }
 
+    private fun updateLookUi() {
+        val look = glMonitorView.monitorLook
+        btnLook.text = look.label
+        val is709 = (look == MonitorLook.REC709)
+        btnLook.setBackgroundResource(if (is709) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnLook.setTextColor(if (is709) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
+    }
+
     private fun togglePreviewMode() {
         previewEnabled = !previewEnabled
         if (previewEnabled) {
-            btnPreview.text = "FEED: ON"
+            btnPreview.text = "FEED\nON"
             btnPreview.setTextColor(Color.parseColor("#6EE7B7"))
             glMonitorView.visibility = View.VISIBLE
-            remoteModeBanner.visibility = View.GONE
+            cropOverlay.showReticle = true
+            remoteDashboard.visibility = View.GONE
             if (yiClient.isConnected) {
                 yiClient.startViewfinder()
                 mainHandler.removeCallbacks(startRtspRunnable)
                 mainHandler.postDelayed(startRtspRunnable, 500)
             }
         } else {
-            btnPreview.text = "REMOTE"
+            btnPreview.text = "FEED\nOFF"
             btnPreview.setTextColor(Color.parseColor("#FCA5A5"))
             stopRtspPlayer()
             if (yiClient.isConnected && !isRecording) {
                 yiClient.stopViewfinder()
             }
             glMonitorView.visibility = View.INVISIBLE
-            remoteModeBanner.visibility = View.VISIBLE
+            cropOverlay.showReticle = false
+            remoteDashboard.visibility = View.VISIBLE
             streamSpecsText.text = "REMOTE MODE • PREVIEW OFF"
         }
     }
@@ -409,6 +444,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 val chosen = CINEYI_PRESETS[which]
                 currentPreset = chosen
                 btnResolution.text = chosen.label
+                remoteResChip.text = chosen.label
                 if (chosen.isOpenGate43 && cropOverlay.frameMask == FrameMask.OFF) {
                     applyFrameMask(FrameMask.ZOOM_16_9)
                 }
@@ -463,7 +499,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun cycleEv() {
         val idx = YI_EV_OPTIONS.indexOf(currentEv)
         currentEv = YI_EV_OPTIONS[(idx + 1) % YI_EV_OPTIONS.size]
-        btnEv.text = "EV $currentEv"
+        btnEv.text = "EV\n$currentEv"
         yiClient.setSetting("iq_video_ev", currentEv)
     }
 
@@ -498,15 +534,21 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
                 recSeconds = 0
-                btnRecord.setBackgroundColor(Color.parseColor("#DC2626"))
-                btnRecord.text = "STOP"
+                btnRecord.setBackgroundResource(R.drawable.bg_rec_active)
+                btnRecord.text = ""
                 recTimerBanner.text = "● REC 00:00"
                 recTimerBanner.visibility = View.VISIBLE
+                remoteTimecodeText.text = "00:00:00"
+                remoteStateBadge.text = "REC"
+                remoteStateBadge.setTextColor(Color.parseColor("#EF4444"))
                 mainHandler.postDelayed(recTimerRunnable, 1000)
             } else {
-                btnRecord.setBackgroundColor(Color.parseColor("#991B1B"))
+                btnRecord.setBackgroundResource(R.drawable.bg_rec_idle)
                 btnRecord.text = "REC"
                 recTimerBanner.visibility = View.GONE
+                remoteTimecodeText.text = "00:00:00"
+                remoteStateBadge.text = "STBY"
+                remoteStateBadge.setTextColor(Color.parseColor("#9CA3AF"))
             }
         }
     }
@@ -517,8 +559,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             if (match != null) {
                 currentPreset = match
                 btnResolution.text = match.label
+                remoteResChip.text = match.label
             } else {
                 btnResolution.text = yiValue
+                remoteResChip.text = yiValue
             }
         }
     }
@@ -532,7 +576,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             btnShutter.text = if (shutter == "auto") "SHUTTER\nAUTO" else "SHUTTER\n$shutter"
             btnIso.text = "ISO\n${iso.uppercase()}"
             btnWb.text = "WB\n${wb.uppercase()}"
-            btnEv.text = "EV $ev"
+            btnEv.text = "EV\n$ev"
         }
     }
 
@@ -549,7 +593,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             ev = currentEv
         )
         runOnUiThread {
-            clipCountText.text = "CLIPS: ${clipLogger.countExisting()}"
+            val count = clipLogger.countExisting()
+            clipCountText.text = "CLIPS\n$count"
+            remoteClipsChip.text = "CLIPS: $count"
             logDebug("LOGGED: ${rec.clipName} -> ${rec.suggestedName}")
             Toast.makeText(this, "Saved meta: ${rec.clipName}", Toast.LENGTH_SHORT).show()
         }
