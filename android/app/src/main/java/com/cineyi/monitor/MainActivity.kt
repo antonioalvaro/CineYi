@@ -17,6 +17,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PatternMatcher
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -36,6 +38,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var batteryText: TextView
     private lateinit var recTimerBanner: TextView
     private lateinit var clipCountText: TextView
+    private lateinit var btnController: TextView
     private lateinit var btnLog: TextView
     private lateinit var streamSpecsText: TextView
     private lateinit var remoteDashboard: LinearLayout
@@ -63,6 +66,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private val yiClient = YiCameraClient()
     private lateinit var clipLogger: ClipMetadataLogger
+    private lateinit var controllerMapper: ControllerMapper
     private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var useTcpRtsp = false
@@ -138,6 +142,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         hideSystemUI()
 
         clipLogger = ClipMetadataLogger(this)
+        controllerMapper = ControllerMapper(this)
 
         glMonitorView = findViewById(R.id.glMonitorView)
         cropOverlay = findViewById(R.id.cropOverlay)
@@ -145,6 +150,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         batteryText = findViewById(R.id.batteryText)
         recTimerBanner = findViewById(R.id.recTimerBanner)
         clipCountText = findViewById(R.id.clipCountText)
+        btnController = findViewById(R.id.btnController)
         btnLog = findViewById(R.id.btnLog)
         streamSpecsText = findViewById(R.id.streamSpecsText)
         remoteDashboard = findViewById(R.id.remoteDashboard)
@@ -222,7 +228,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnWb.setOnClickListener { cycleWb() }
         btnEv.setOnClickListener { cycleEv() }
 
-        // Open scrollable debug log dialog with 1-tap Copy
+        // Open Joy-Con / Controller mapping submenu & debug log viewer
+        btnController.setOnClickListener { showControllerMenu() }
         btnLog.setOnClickListener { showLogDialog() }
         statusText.setOnClickListener { showLogDialog() }
 
@@ -480,6 +487,129 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun cycleShutter() {
+        val angles = ShutterAngle.entries
+        val isPal = yiClient.isPalStandard
+        val idx = angles.indexOf(currentShutterAngle)
+        val chosen = angles[(idx + 1) % angles.size]
+        currentShutterAngle = chosen
+        currentShutterYi = chosen.toYiShutter(currentPreset.fps, isPal)
+        btnShutter.text = if (chosen == ShutterAngle.AUTO) "SHUTTER\nAUTO" else "${chosen.label}\n$currentShutterYi"
+        yiClient.setSetting("video_shutter", currentShutterYi)
+    }
+
+    private fun executeAction(action: CineAction) {
+        logDebug("PAD: ${action.label}")
+        when (action) {
+            CineAction.REC_TOGGLE -> btnRecord.performClick()
+            CineAction.LUT_TOGGLE -> btnLook.performClick()
+            CineAction.FC_TOGGLE -> btnFalseColor.performClick()
+            CineAction.MASK_NEXT -> btnCrop.performClick()
+            CineAction.DESQUEEZE_TOGGLE -> btnDesqueeze.performClick()
+            CineAction.FEED_TOGGLE -> btnPreview.performClick()
+            CineAction.SHUTTER_NEXT -> cycleShutter()
+            CineAction.ISO_NEXT -> cycleIso()
+            CineAction.WB_NEXT -> cycleWb()
+            CineAction.EV_NEXT -> cycleEv()
+        }
+    }
+
+    private fun showControllerMenu() {
+        val actions = CineAction.entries
+        val items = actions.map { a ->
+            val bound = controllerMapper.formatBinding(controllerMapper.getBinding(a))
+            "${a.label}   [$bound]"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Joy-Con / Controller Mapping")
+            .setItems(items) { _, which ->
+                showLearnInputDialog(actions[which])
+            }
+            .setNeutralButton("Reset All") { _, _ ->
+                controllerMapper.clearAll()
+                Toast.makeText(this, "Cleared all controller mappings", Toast.LENGTH_SHORT).show()
+                showControllerMenu()
+            }
+            .setNegativeButton("Done", null)
+            .show()
+    }
+
+    private fun showLearnInputDialog(action: CineAction) {
+        val current = controllerMapper.formatBinding(controllerMapper.getBinding(action))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Assign: ${action.label}")
+            .setMessage("Current: $current\n\nPress any Joy-Con button or push the stick in a direction now...")
+            .setNeutralButton("Clear") { _, _ ->
+                controllerMapper.setBinding(action, null)
+                Toast.makeText(this, "Cleared ${action.label}", Toast.LENGTH_SHORT).show()
+                showControllerMenu()
+            }
+            .setNegativeButton("Cancel") { _, _ -> showControllerMenu() }
+            .create()
+
+        dialog.setOnKeyListener { d, _, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val id = controllerMapper.extractKeyInput(event)
+                if (id != null) {
+                    controllerMapper.setBinding(action, id)
+                    val pretty = controllerMapper.formatBinding(id)
+                    logDebug("PAD bind: ${action.label} = $pretty")
+                    Toast.makeText(this, "${action.label} → $pretty", Toast.LENGTH_SHORT).show()
+                    d.dismiss()
+                    showControllerMenu()
+                    return@setOnKeyListener true
+                }
+            }
+            false
+        }
+
+        // Also capture Joy-Con analog stick / D-pad hat motion while dialog is open
+        dialog.setOnShowListener {
+            dialog.window?.decorView?.setOnGenericMotionListener { _, event ->
+                val hits = controllerMapper.extractMotionInputs(event)
+                val first = hits.firstOrNull()
+                if (first != null) {
+                    controllerMapper.setBinding(action, first)
+                    val pretty = controllerMapper.formatBinding(first)
+                    logDebug("PAD bind: ${action.label} = $pretty")
+                    Toast.makeText(this, "${action.label} → $pretty", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                    showControllerMenu()
+                    true
+                } else false
+            }
+        }
+        dialog.show()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0) {
+            val id = controllerMapper.extractKeyInput(event)
+            if (id != null) {
+                val action = controllerMapper.findActionForInput(id)
+                if (action != null) {
+                    executeAction(action)
+                    return true
+                }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        val hits = controllerMapper.extractMotionInputs(event)
+        var handled = false
+        for (id in hits) {
+            val action = controllerMapper.findActionForInput(id)
+            if (action != null) {
+                executeAction(action)
+                handled = true
+            }
+        }
+        return if (handled) true else super.onGenericMotionEvent(event)
     }
 
     private fun cycleIso() {
