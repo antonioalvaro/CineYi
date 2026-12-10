@@ -289,9 +289,9 @@ class YiCameraClient(
                                     val tmpRes = if (res == "1920x1080 24P 16:9") "1920x1440 24P 4:3" else "1920x1080 24P 16:9"
                                     listener?.onLog("Auto-init 10-bit VF pool ($res)...")
                                     sendSetting("video_resolution", tmpRes)
-                                    delay(500)
+                                    delay(1300)
                                     sendSetting("video_resolution", res)
-                                    delay(600)
+                                    delay(1200)
                                 }
                                 sendJson(JSONObject().put("msg_id", 259).put("token", token))
                             }
@@ -302,8 +302,14 @@ class YiCameraClient(
                     if (rval == 0) listener?.onLog("Set $type OK")
                     else listener?.onLog("Set $type err=$rval")
                 }
-                513 -> if (rval == 0) listener?.onRecordingChanged(true)
-                514 -> if (rval == 0) listener?.onRecordingChanged(false)
+                513 -> {
+                    listener?.onLog("REC start rval=$rval")
+                    if (rval == 0) listener?.onRecordingChanged(true)
+                }
+                514 -> {
+                    listener?.onLog("REC stop rval=$rval")
+                    if (rval == 0) listener?.onRecordingChanged(false)
+                }
                 7 -> {
                     when (type) {
                         "streaming_stop" -> listener?.onStreamingStopped()
@@ -314,6 +320,13 @@ class YiCameraClient(
                             val path = json.optString("param", "")
                             val size = json.optLong("msize", 0L)
                             if (path.isNotEmpty()) listener?.onClipRecorded(path, size)
+                            // Re-request standby VF so live feed always resumes cleanly after recording
+                            scope.launch {
+                                delay(600)
+                                if (isConnected && token != 0) {
+                                    sendJson(JSONObject().put("msg_id", 259).put("token", token))
+                                }
+                            }
                         }
                         "battery" -> {
                             val pct = json.optString("param", "").toIntOrNull()

@@ -165,6 +165,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         // Right sidebar handlers
         btnRecord.setOnClickListener {
+            logDebug("UI: tap ${if (isRecording) "STOP" else "REC"} (connected=${yiClient.isConnected})")
             if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
         }
         btnShutter.setOnClickListener { showShutterPicker() }
@@ -183,13 +184,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         glMonitorView.onLog = { msg -> logDebug(msg) }
         glMonitorView.onSurfaceReady = { surface ->
             attachVlcSurface(surface)
-        }
-        glMonitorView.onSurfaceSizeChanged = { w, h ->
-            vlcExecutor.execute {
-                try {
-                    mediaPlayer?.vlcVout?.setWindowSize(w, h)
-                } catch (_: Exception) {}
-            }
         }
 
         mainHandler.postDelayed({ yiClient.connect() }, 300)
@@ -235,11 +229,19 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     MediaPlayer.Event.Vout -> {
                         val track = currentVideoTrack
                         if (track != null && track.width > 0 && track.height > 0) {
-                            val ar = track.width.toFloat() / track.height.toFloat()
+                            val w = track.width
+                            val h = track.height
+                            val ar = w.toFloat() / h.toFloat()
                             runOnUiThread {
+                                glMonitorView.setBufferSize(w, h)
                                 glMonitorView.videoAspectRatio = ar
                                 cropOverlay.videoAspectRatio = ar
-                                logDebug("VLC video: ${track.width}x${track.height}")
+                                logDebug("VLC video: ${w}x${h}")
+                            }
+                            vlcExecutor.execute {
+                                try {
+                                    mediaPlayer?.vlcVout?.setWindowSize(w, h)
+                                } catch (_: Exception) {}
                             }
                         }
                     }
@@ -264,17 +266,17 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     private fun attachVlcSurface(surface: Surface) {
-        val w = glMonitorView.width.coerceAtLeast(640)
-        val h = glMonitorView.height.coerceAtLeast(480)
         vlcExecutor.execute {
             val mp = mediaPlayer ?: return@execute
             try {
                 val vout = mp.vlcVout
                 if (vout.areViewsAttached()) vout.detachViews()
+                // Match libVLC window size to SurfaceTexture buffer size (640x480)
+                // so libVLC draws the FULL frame; OpenGL scales it to screen size!
                 vout.setVideoSurface(surface, null)
-                vout.setWindowSize(w, h)
+                vout.setWindowSize(640, 480)
                 vout.attachViews()
-                logDebug("Attached libVLC -> GL SurfaceTexture (${w}x${h})")
+                logDebug("Attached libVLC -> GL SurfaceTexture (640x480)")
             } catch (e: Exception) {
                 logDebug("attachVlcSurface err: ${e.message}")
             }
@@ -285,14 +287,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val vlc = libVlc ?: return
         val mp = mediaPlayer ?: return
         val surface = glMonitorView.getVideoSurface()
-        val w = glMonitorView.width.coerceAtLeast(640)
-        val h = glMonitorView.height.coerceAtLeast(480)
         vlcExecutor.execute {
             try {
                 val vout = mp.vlcVout
                 if (!vout.areViewsAttached() && surface != null) {
                     vout.setVideoSurface(surface, null)
-                    vout.setWindowSize(w, h)
+                    vout.setWindowSize(640, 480)
                     vout.attachViews()
                 }
                 mp.stop()

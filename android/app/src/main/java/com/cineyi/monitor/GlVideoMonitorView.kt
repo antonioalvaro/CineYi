@@ -58,6 +58,10 @@ class GlVideoMonitorView @JvmOverloads constructor(
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
+    fun setBufferSize(width: Int, height: Int) {
+        renderer.setBufferSize(width, height)
+    }
+
     fun getVideoSurface(): Surface? = renderer.surface
 
     fun releaseSurface() {
@@ -184,6 +188,14 @@ class GlVideoMonitorView @JvmOverloads constructor(
 
             GLES20.glDisableVertexAttribArray(aPosLoc)
             GLES20.glDisableVertexAttribArray(aTexLoc)
+        }
+
+        fun setBufferSize(width: Int, height: Int) {
+            if (width > 0 && height > 0) {
+                try {
+                    surfaceTexture?.setDefaultBufferSize(width, height)
+                } catch (_: Exception) {}
+            }
         }
 
         fun release() {
