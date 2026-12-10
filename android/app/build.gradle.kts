@@ -39,9 +39,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-
-    // libVLC: decodes Yi 4K+ 10-bit HEVC (ignores malformed SDP sprop-sps!) & H.264 RTSP with ultra-low latency
-    implementation("org.videolan.android:libvlc-all:3.6.0")
-
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

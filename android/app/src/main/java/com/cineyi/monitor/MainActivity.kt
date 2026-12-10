@@ -8,11 +8,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -22,11 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import org.videolan.libvlc.LibVLC
-import org.videolan.libvlc.Media
-import org.videolan.libvlc.MediaPlayer
 import java.io.File
-import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
@@ -53,9 +47,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private val yiClient = YiCameraClient()
     private lateinit var clipLogger: ClipMetadataLogger
-    private var libVlc: LibVLC? = null
-    private var mediaPlayer: MediaPlayer? = null
+    private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var useTcpRtsp = false
 
     private var isRecording = false
     private var recSeconds = 0
@@ -68,7 +62,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val debugLog = ArrayDeque<String>()
-    private val vlcExecutor = Executors.newSingleThreadExecutor()
     private val logFile: File by lazy {
         val dir = getExternalFilesDir(null) ?: filesDir
         File(dir, "cineyi_debug.log")
@@ -179,11 +172,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         yiClient.listener = this
         bindToWifiNetwork()
-        initVlc()
+        initRtspPlayer()
 
         glMonitorView.onLog = { msg -> logDebug(msg) }
-        glMonitorView.onSurfaceReady = { surface ->
-            attachVlcSurface(surface)
+        glMonitorView.onSurfaceReady = { _ ->
+            if (yiClient.isConnected) {
+                mainHandler.removeCallbacks(startRtspRunnable)
+                mainHandler.postDelayed(startRtspRunnable, 200)
+            }
         }
 
         mainHandler.postDelayed({ yiClient.connect() }, 300)
@@ -211,117 +207,49 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         try { cm.registerNetworkCallback(req, cb) } catch (_: Exception) {}
     }
 
-    private fun initVlc() {
-        val options = arrayListOf(
-            "--network-caching=80",
-            "--live-caching=80",
-            "--clock-jitter=0",
-            "--clock-synchro=1",
-            "--no-audio",
-            "--drop-late-frames",
-            "--skip-frames",
-            "--rtsp-frame-buffer-size=100000"
-        )
-        libVlc = LibVLC(this, options)
-        mediaPlayer = MediaPlayer(libVlc).apply {
-            setEventListener { event ->
-                when (event.type) {
-                    MediaPlayer.Event.Vout -> {
-                        val track = currentVideoTrack
-                        if (track != null && track.width > 0 && track.height > 0) {
-                            val w = track.width
-                            val h = track.height
-                            val ar = w.toFloat() / h.toFloat()
-                            runOnUiThread {
-                                glMonitorView.setBufferSize(w, h)
-                                glMonitorView.videoAspectRatio = ar
-                                cropOverlay.videoAspectRatio = ar
-                                logDebug("VLC video: ${w}x${h}")
-                            }
-                            vlcExecutor.execute {
-                                try {
-                                    mediaPlayer?.vlcVout?.setWindowSize(w, h)
-                                } catch (_: Exception) {}
-                            }
-                        }
-                    }
-                    MediaPlayer.Event.Playing -> {
-                        runOnUiThread {
-                            logDebug("VLC Playing (rec=$isRecording)")
-                            statusText.text = if (isRecording) "REC • ${currentPreset.label}" else "LIVE • ${currentPreset.label}"
-                        }
-                    }
-                    MediaPlayer.Event.EncounteredError -> {
-                        runOnUiThread {
-                            logDebug("VLC EncounteredError -> retrying in 1s")
-                            statusText.text = "RTSP retrying..."
-                            mainHandler.removeCallbacks(startRtspRunnable)
-                            mainHandler.postDelayed(startRtspRunnable, 1000)
-                        }
-                    }
+    private fun initRtspPlayer() {
+        rtspPlayer.listener = object : RtspMediaCodecPlayer.Listener {
+            override fun onPlaying(info: String) {
+                runOnUiThread {
+                    logDebug("HW Playing: $info (rec=$isRecording)")
+                    statusText.text = if (isRecording) "REC • ${currentPreset.label} ($info)" else "LIVE • ${currentPreset.label} ($info)"
                 }
             }
-        }
-        glMonitorView.getVideoSurface()?.let { attachVlcSurface(it) }
-    }
 
-    private fun attachVlcSurface(surface: Surface) {
-        vlcExecutor.execute {
-            val mp = mediaPlayer ?: return@execute
-            try {
-                val vout = mp.vlcVout
-                if (vout.areViewsAttached()) vout.detachViews()
-                // Match libVLC window size to SurfaceTexture buffer size (640x480)
-                // so libVLC draws the FULL frame; OpenGL scales it to screen size!
-                vout.setVideoSurface(surface, null)
-                vout.setWindowSize(640, 480)
-                vout.attachViews()
-                logDebug("Attached libVLC -> GL SurfaceTexture (640x480)")
-            } catch (e: Exception) {
-                logDebug("attachVlcSurface err: ${e.message}")
+            override fun onVideoSizeChanged(width: Int, height: Int) {
+                val ar = width.toFloat() / height.toFloat()
+                runOnUiThread {
+                    glMonitorView.setBufferSize(width, height)
+                    glMonitorView.videoAspectRatio = ar
+                    cropOverlay.videoAspectRatio = ar
+                    logDebug("Video: ${width}x${height}")
+                }
+            }
+
+            override fun onError(message: String) {
+                runOnUiThread {
+                    useTcpRtsp = !useTcpRtsp
+                    logDebug("RTSP err: $message -> retry (${if (useTcpRtsp) "TCP" else "UDP"})")
+                    statusText.text = "RTSP retrying..."
+                    mainHandler.removeCallbacks(startRtspRunnable)
+                    mainHandler.postDelayed(startRtspRunnable, 800)
+                }
+            }
+
+            override fun onLog(message: String) {
+                runOnUiThread { logDebug(message) }
             }
         }
     }
 
     private fun startRtspStream() {
-        val vlc = libVlc ?: return
-        val mp = mediaPlayer ?: return
-        val surface = glMonitorView.getVideoSurface()
-        val useHw = isRecording // Recording streams clean 8-bit H.264 (hardware MediaCodec); standby streams 10-bit HEVC with broken [10,0] SDP (software avcodec)
-        vlcExecutor.execute {
-            try {
-                val vout = mp.vlcVout
-                if (!vout.areViewsAttached() && surface != null) {
-                    vout.setVideoSurface(surface, null)
-                    vout.setWindowSize(640, 480)
-                    vout.attachViews()
-                }
-                mp.stop()
-                val media = Media(vlc, Uri.parse("rtsp://192.168.42.1/live")).apply {
-                    setHWDecoderEnabled(useHw, useHw)
-                    addOption(":network-caching=60")
-                    addOption(":live-caching=60")
-                    addOption(":clock-jitter=0")
-                    addOption(":clock-synchro=1")
-                    addOption(":no-audio")
-                }
-                mp.media = media
-                media.release()
-                mp.play()
-                logDebug("VLC play(hw=$useHw) -> rtsp://192.168.42.1/live")
-            } catch (e: Exception) {
-                logDebug("VLC start err: ${e.message}")
-            }
-        }
+        val surface = glMonitorView.getVideoSurface() ?: return
+        rtspPlayer.start("rtsp://192.168.42.1/live", surface, preferTcp = useTcpRtsp)
     }
 
     private fun stopRtspPlayer() {
         mainHandler.removeCallbacks(startRtspRunnable)
-        vlcExecutor.execute {
-            try {
-                mediaPlayer?.stop()
-            } catch (_: Exception) {}
-        }
+        rtspPlayer.stop()
     }
 
     private fun showResolutionPicker() {
@@ -552,15 +480,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }
         yiClient.disconnect()
-        vlcExecutor.execute {
-            try {
-                mediaPlayer?.stop()
-                mediaPlayer?.vlcVout?.detachViews()
-                mediaPlayer?.release()
-                libVlc?.release()
-            } catch (_: Exception) {}
-        }
-        vlcExecutor.shutdown()
+        rtspPlayer.stop()
         glMonitorView.releaseSurface()
     }
 }
