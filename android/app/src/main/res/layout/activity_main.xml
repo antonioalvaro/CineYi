@@ -5,58 +5,74 @@
     android:background="#000000"
     android:orientation="horizontal">
 
-    <!-- LEFT SIDEBAR: Codec / Resolution / Crop / Monitor LUT -->
+    <!-- LEFT SIDEBAR: Format / Framing / Desqueeze / LUT / Preview / Wi-Fi -->
     <LinearLayout
         android:layout_width="124dp"
         android:layout_height="match_parent"
         android:background="#111827"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="8dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:text="FORMAT"
-            android:textColor="#9CA3AF"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+        android:padding="6dp">
 
         <Button
             android:id="@+id/btnResolution"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
             android:backgroundTint="#1F2937"
-            android:minHeight="52dp"
+            android:minHeight="40dp"
+            android:paddingVertical="4dp"
             android:text="2.7K 4:3 24p"
             android:textAllCaps="false"
             android:textColor="#F9FAFB"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
 
         <Button
             android:id="@+id/btnCrop"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:backgroundTint="#1F2937"
-            android:minHeight="48dp"
-            android:text="16:9\nGUIDE"
+            android:minHeight="40dp"
+            android:paddingVertical="4dp"
+            android:text="16:9\nZOOM"
             android:textColor="#93C5FD"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/btnDesqueeze"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="36dp"
+            android:paddingVertical="2dp"
+            android:text="1.33x: OFF"
+            android:textColor="#C4B5FD"
+            android:textSize="10sp" />
 
         <Button
             android:id="@+id/btnLook"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:backgroundTint="#1F2937"
-            android:minHeight="48dp"
-            android:text="LUT: 709 LC"
+            android:minHeight="40dp"
+            android:paddingVertical="4dp"
+            android:text="LUT: 709"
             android:textColor="#FDE68A"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/btnPreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:backgroundTint="#1F2937"
+            android:minHeight="36dp"
+            android:paddingVertical="2dp"
+            android:text="FEED: ON"
+            android:textColor="#6EE7B7"
+            android:textSize="10sp" />
 
         <View
             android:layout_width="match_parent"
@@ -74,15 +90,36 @@
             android:textColor="#6EE7B7"
             android:textSize="10sp" />
 
-        <Button
-            android:id="@+id/btnReconnect"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:backgroundTint="#374151"
-            android:minHeight="40dp"
-            android:text="RECONNECT"
-            android:textColor="#D1D5DB"
-            android:textSize="10sp" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnWifi"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="3dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1D4ED8"
+                android:minHeight="36dp"
+                android:paddingHorizontal="2dp"
+                android:text="WI-FI"
+                android:textColor="#FFFFFF"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btnReconnect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="#374151"
+                android:minHeight="36dp"
+                android:paddingHorizontal="2dp"
+                android:text="CONN"
+                android:textColor="#D1D5DB"
+                android:textSize="9sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- CENTER LIVE MONITOR -->
@@ -101,6 +138,21 @@
             android:id="@+id/cropOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/remoteModeBanner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="#AA111827"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="10dp"
+            android:text="REMOTE MODE • PREVIEW OFF"
+            android:textColor="#9CA3AF"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <!-- Top status HUD (tap to copy debug log) -->
         <LinearLayout

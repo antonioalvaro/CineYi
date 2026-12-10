@@ -11,8 +11,17 @@ android {
         applicationId = "com.cineyi.monitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = "0.3.$versionCode"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("cineyi-dev.p12")
+            storePassword = "cineyi"
+            keyAlias = "cineyi"
+            keyPassword = "cineyi"
+        }
     }
 
     buildTypes {

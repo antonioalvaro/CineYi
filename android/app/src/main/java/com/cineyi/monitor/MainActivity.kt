@@ -3,16 +3,20 @@ package com.cineyi.monitor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
+import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PatternMatcher
+import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -34,11 +38,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var clipCountText: TextView
     private lateinit var btnLog: TextView
     private lateinit var streamSpecsText: TextView
+    private lateinit var remoteModeBanner: TextView
 
     // Left sidebar
     private lateinit var btnResolution: Button
     private lateinit var btnCrop: Button
+    private lateinit var btnDesqueeze: Button
     private lateinit var btnLook: Button
+    private lateinit var btnPreview: Button
+    private lateinit var btnWifi: Button
     private lateinit var btnReconnect: Button
 
     // Right sidebar
@@ -55,7 +63,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var useTcpRtsp = false
 
     private var isRecording = false
+    private var previewEnabled = true
+    private var desqueeze133 = false
     private var recSeconds = 0
+    private var yiWifiCallback: ConnectivityManager.NetworkCallback? = null
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
     private var currentShutterAngle: ShutterAngle = ShutterAngle.AUTO
     private var currentShutterYi: String = "auto"
@@ -128,11 +139,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         clipCountText = findViewById(R.id.clipCountText)
         btnLog = findViewById(R.id.btnLog)
         streamSpecsText = findViewById(R.id.streamSpecsText)
+        remoteModeBanner = findViewById(R.id.remoteModeBanner)
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         btnResolution = findViewById(R.id.btnResolution)
         btnCrop = findViewById(R.id.btnCrop)
+        btnDesqueeze = findViewById(R.id.btnDesqueeze)
         btnLook = findViewById(R.id.btnLook)
+        btnPreview = findViewById(R.id.btnPreview)
+        btnWifi = findViewById(R.id.btnWifi)
         btnReconnect = findViewById(R.id.btnReconnect)
 
         btnRecord = findViewById(R.id.btnRecord)
@@ -142,20 +157,31 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnEv = findViewById(R.id.btnEv)
 
         btnResolution.text = currentPreset.label
-        btnCrop.text = cropOverlay.cropMode.label
+        applyFrameMask(FrameMask.ZOOM_16_9)
         btnLook.text = glMonitorView.monitorLook.label
         clipCountText.text = "CLIPS: ${clipLogger.countExisting()}"
 
         // Left sidebar handlers
         btnResolution.setOnClickListener { showResolutionPicker() }
         btnCrop.setOnClickListener {
-            cropOverlay.cropMode = cropOverlay.cropMode.next()
-            btnCrop.text = cropOverlay.cropMode.label
+            applyFrameMask(cropOverlay.frameMask.next())
+        }
+        btnCrop.setOnLongClickListener {
+            showMaskPicker()
+            true
+        }
+        btnDesqueeze.setOnClickListener {
+            desqueeze133 = !desqueeze133
+            glMonitorView.desqueeze133 = desqueeze133
+            cropOverlay.desqueeze133 = desqueeze133
+            btnDesqueeze.text = if (desqueeze133) "1.33x: ON" else "1.33x: OFF"
         }
         btnLook.setOnClickListener {
             glMonitorView.monitorLook = glMonitorView.monitorLook.next()
             btnLook.text = glMonitorView.monitorLook.label
         }
+        btnPreview.setOnClickListener { togglePreviewMode() }
+        btnWifi.setOnClickListener { connectToYiWifi() }
         btnReconnect.setOnClickListener {
             stopRtspPlayer()
             yiClient.connect()
@@ -167,9 +193,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
         }
         btnShutter.setOnClickListener { showShutterPicker() }
-        btnIso.setOnClickListener { showIsoPicker() }
-        btnWb.setOnClickListener { showWbPicker() }
-        btnEv.setOnClickListener { showEvPicker() }
+        btnIso.setOnClickListener { cycleIso() }
+        btnWb.setOnClickListener { cycleWb() }
+        btnEv.setOnClickListener { cycleEv() }
 
         // Open scrollable debug log dialog with 1-tap Copy
         btnLog.setOnClickListener { showLogDialog() }
@@ -272,7 +298,98 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
     }
 
+    private fun applyFrameMask(mask: FrameMask) {
+        cropOverlay.frameMask = mask
+        glMonitorView.zoomTargetAspect = if (mask.zoomToFill) mask.aspect else 0f
+        btnCrop.text = mask.label
+    }
+
+    private fun showMaskPicker() {
+        val masks = FrameMask.entries
+        val labels = masks.map { it.label.replace("\n", " ") }.toTypedArray()
+        val checked = masks.indexOf(cropOverlay.frameMask).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Framing Mask")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                applyFrameMask(masks[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun togglePreviewMode() {
+        previewEnabled = !previewEnabled
+        if (previewEnabled) {
+            btnPreview.text = "FEED: ON"
+            btnPreview.setTextColor(Color.parseColor("#6EE7B7"))
+            glMonitorView.visibility = View.VISIBLE
+            remoteModeBanner.visibility = View.GONE
+            if (yiClient.isConnected) {
+                yiClient.startViewfinder()
+                mainHandler.removeCallbacks(startRtspRunnable)
+                mainHandler.postDelayed(startRtspRunnable, 500)
+            }
+        } else {
+            btnPreview.text = "REMOTE"
+            btnPreview.setTextColor(Color.parseColor("#FCA5A5"))
+            stopRtspPlayer()
+            if (yiClient.isConnected && !isRecording) {
+                yiClient.stopViewfinder()
+            }
+            glMonitorView.visibility = View.INVISIBLE
+            remoteModeBanner.visibility = View.VISIBLE
+            streamSpecsText.text = "REMOTE MODE • PREVIEW OFF"
+        }
+    }
+
+    private fun connectToYiWifi() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                yiWifiCallback?.let {
+                    try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
+                }
+                val specifier = WifiNetworkSpecifier.Builder()
+                    .setSsidPattern(PatternMatcher("YDXJ_", PatternMatcher.PATTERN_PREFIX))
+                    .setWpa2Passphrase("1234567890")
+                    .build()
+                val req = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .setNetworkSpecifier(specifier)
+                    .build()
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        cm.bindProcessToNetwork(network)
+                        runOnUiThread {
+                            logDebug("WI-FI: Joined Yi 5GHz AP!")
+                            statusText.text = "Yi Wi-Fi joined, connecting..."
+                            mainHandler.postDelayed({ yiClient.connect() }, 500)
+                        }
+                    }
+
+                    override fun onUnavailable() {
+                        runOnUiThread {
+                            logDebug("WI-FI: Yi AP cancelled/unavailable")
+                            Toast.makeText(this@MainActivity, "Yi Wi-Fi not found", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                yiWifiCallback = cb
+                logDebug("WI-FI: Requesting YDXJ_* AP...")
+                cm.requestNetwork(req, cb)
+            } catch (e: Exception) {
+                logDebug("WI-FI err: ${e.message}")
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            }
+        } else {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        }
+    }
+
     private fun startRtspStream() {
+        if (!previewEnabled) return
         val surface = glMonitorView.getVideoSurface() ?: return
         rtspPlayer.start("rtsp://192.168.42.1/live", surface, preferTcp = useTcpRtsp)
     }
@@ -292,9 +409,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 val chosen = CINEYI_PRESETS[which]
                 currentPreset = chosen
                 btnResolution.text = chosen.label
-                if (chosen.isOpenGate43 && cropOverlay.cropMode == CropMode.OFF) {
-                    cropOverlay.cropMode = CropMode.SHADED_16_9
-                    btnCrop.text = cropOverlay.cropMode.label
+                if (chosen.isOpenGate43 && cropOverlay.frameMask == FrameMask.OFF) {
+                    applyFrameMask(FrameMask.ZOOM_16_9)
                 }
                 if (currentShutterAngle != ShutterAngle.AUTO) {
                     currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, yiClient.isPalStandard)
@@ -330,49 +446,25 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             .show()
     }
 
-    private fun showIsoPicker() {
-        val labels = YI_ISO_OPTIONS.map { if (it == "auto") "AUTO" else "ISO $it" }.toTypedArray()
-        val checked = YI_ISO_OPTIONS.indexOf(currentIso).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("ISO")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                currentIso = YI_ISO_OPTIONS[which]
-                btnIso.text = "ISO\n${currentIso.uppercase()}"
-                yiClient.setSetting("iq_video_iso", currentIso)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun cycleIso() {
+        val idx = YI_ISO_OPTIONS.indexOf(currentIso)
+        currentIso = YI_ISO_OPTIONS[(idx + 1) % YI_ISO_OPTIONS.size]
+        btnIso.text = "ISO\n${currentIso.uppercase()}"
+        yiClient.setSetting("iq_video_iso", currentIso)
     }
 
-    private fun showWbPicker() {
-        val labels = YI_WB_OPTIONS.map { it.uppercase() }.toTypedArray()
-        val checked = YI_WB_OPTIONS.indexOf(currentWb).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("White Balance")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                currentWb = YI_WB_OPTIONS[which]
-                btnWb.text = "WB\n${currentWb.uppercase()}"
-                yiClient.setSetting("iq_video_wb", currentWb)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun cycleWb() {
+        val idx = YI_WB_OPTIONS.indexOf(currentWb)
+        currentWb = YI_WB_OPTIONS[(idx + 1) % YI_WB_OPTIONS.size]
+        btnWb.text = "WB\n${currentWb.uppercase()}"
+        yiClient.setSetting("iq_video_wb", currentWb)
     }
 
-    private fun showEvPicker() {
-        val labels = YI_EV_OPTIONS.map { "EV $it" }.toTypedArray()
-        val checked = YI_EV_OPTIONS.indexOf(currentEv).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Exposure Compensation")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                currentEv = YI_EV_OPTIONS[which]
-                btnEv.text = "EV $currentEv"
-                yiClient.setSetting("iq_video_ev", currentEv)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun cycleEv() {
+        val idx = YI_EV_OPTIONS.indexOf(currentEv)
+        currentEv = YI_EV_OPTIONS[(idx + 1) % YI_EV_OPTIONS.size]
+        btnEv.text = "EV $currentEv"
+        yiClient.setSetting("iq_video_ev", currentEv)
     }
 
     override fun onConnectionChanged(connected: Boolean, statusText: String) {
@@ -507,6 +599,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         mainHandler.removeCallbacks(recTimerRunnable)
         mainHandler.removeCallbacks(startRtspRunnable)
         wifiNetworkCallback?.let {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
+        }
+        yiWifiCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
         }

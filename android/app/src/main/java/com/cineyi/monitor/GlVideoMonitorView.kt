@@ -15,8 +15,8 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 enum class MonitorLook(val modeInt: Int, val label: String) {
-    REC709_LOW_CONTRAST(1, "LUT: 709 LC"),
-    FALSE_COLOR(2, "FALSE COLOR"),
+    REC709_LOW_CONTRAST(1, "LUT: 709"),
+    FALSE_COLOR(2, "FALSE\nCOLOR"),
     LOG(0, "LUT: LOG");
 
     fun next(): MonitorLook = entries[(ordinal + 1) % entries.size]
@@ -47,6 +47,19 @@ class GlVideoMonitorView @JvmOverloads constructor(
                 field = value
                 requestRender()
             }
+        }
+
+    @Volatile var desqueeze133: Boolean = false
+        set(value) {
+            field = value
+            requestRender()
+        }
+
+    /** Target framing aspect ratio to zoom into (0f = no zoom). */
+    @Volatile var zoomTargetAspect: Float = 16f / 9f
+        set(value) {
+            field = value
+            requestRender()
         }
 
     private val renderer: VideoRenderer
@@ -173,15 +186,27 @@ class GlVideoMonitorView @JvmOverloads constructor(
                 } catch (_: Exception) {}
             }
 
-            // Aspect-fit scaling so video matches CropOverlayView's exact video rect
+            // Aspect-fit + optional 1.33x anamorphic desqueeze + optional zoom-to-crop
             val viewAspect = viewWidth.toFloat() / viewHeight.toFloat()
-            val vidAspect = videoAspectRatio
-            Matrix.setIdentityM(mvpMatrix, 0)
-            if (vidAspect > viewAspect) {
-                Matrix.scaleM(mvpMatrix, 0, 1f, viewAspect / vidAspect, 1f)
+            val effAspect = videoAspectRatio * (if (desqueeze133) 1.333333f else 1f)
+            var sx = 1f
+            var sy = 1f
+            if (effAspect > viewAspect) {
+                sy = viewAspect / effAspect
             } else {
-                Matrix.scaleM(mvpMatrix, 0, vidAspect / viewAspect, 1f, 1f)
+                sx = effAspect / viewAspect
             }
+            // Zoom up so wider crop masks (e.g. 16:9 / C4K / 3:2 on 4:3 open-gate) fill the screen!
+            val targetAr = zoomTargetAspect
+            if (targetAr > effAspect + 0.01f) {
+                val maxZoomH = targetAr / effAspect
+                val maxZoomW = (viewAspect / effAspect).coerceAtLeast(1f)
+                val zoom = minOf(maxZoomH, maxZoomW).coerceAtLeast(1f)
+                sx *= zoom
+                sy *= zoom
+            }
+            Matrix.setIdentityM(mvpMatrix, 0)
+            Matrix.scaleM(mvpMatrix, 0, sx, sy, 1f)
 
             GLES20.glUseProgram(program)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -301,11 +326,13 @@ class GlVideoMonitorView @JvmOverloads constructor(
                     -0.0181508 * lin2020.r - 0.1005789 * lin2020.g + 1.1187297 * lin2020.b
                 );
                 lin709 = max(lin709, vec3(0.0));
-                // Gentle low-contrast filmic monitor shoulder + soft toe
-                vec3 rolled = lin709 / (lin709 + vec3(0.65)) * 1.48;
-                vec3 gammaOut = pow(clamp(rolled, 0.0, 1.0), vec3(1.0 / 2.1));
-                // Subtle low-contrast lift (4% blacks, 96% whites) for clean on-set shadow/highlight judgment
-                return mix(vec3(0.04), vec3(0.96), gammaOut);
+                // Filmic ACES-inspired Rec.709 tone mapping (real black floor, natural contrast, smooth shoulder)
+                vec3 x = lin709 * 1.15;
+                vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+                vec3 gammaOut = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
+                // Subtle saturation boost (1.18x) to match Rec.2020 -> Rec.709 CST in Resolve
+                float luma = dot(gammaOut, vec3(0.2126, 0.7152, 0.0722));
+                return clamp(mix(vec3(luma), gammaOut, 1.18), 0.0, 1.0);
             }
 
             vec3 appleLogFalseColor(vec3 logRgb) {

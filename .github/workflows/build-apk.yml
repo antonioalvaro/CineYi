@@ -28,7 +28,7 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android
-        run: gradle assembleDebug
+        run: gradle assembleDebug -PversionCode=${{ github.run_number }}
 
       - name: Upload CineYi-debug.apk
         uses: actions/upload-artifact@v4
