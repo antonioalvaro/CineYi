@@ -28,24 +28,32 @@ let lines = fs.readFileSync("/config/workspace/yi4kplus-mod/scripts/test13_10bit
 
 // --- 1. Highlight Chroma Roll-Off Cave @ 0x241b18 (hooked from 0x241ae0 in AmbaDSP_ImgSetChromaScale) ---
 // r4 = pChromaScale ([r4+0]=enable, [r4+4..r4+0x200]=uint32 gain_curve[128])
-// Tapers gain_curve[104..127] (offsets +0x1a4..+0x200) from 1024 down to 58 (step -42)
+// Reads runtime unity from gain_curve[75] (+0x130) so it adapts to 2048 or 1024 with ZERO step!
+// Tapers gain_curve[76..89] (Apple Log 59.4%..69.5% clip) from 15/16 -> 2/16 of base,
+// and holds gain_curve[90..127] at 1/16 of base (~6.25% chroma).
 const CS_CAVE = 0x241b18;
 const csCave = [];
 const emit = w => csCave.push(w >>> 0);
 const pc = () => CS_CAVE + csCave.length * 4;
 
-emit(0xe92d000e);                  // push {r1, r2, r3}
+emit(0xe92d000f);                  // push {r0, r1, r2, r3}
 emit(0xe3a01001);                  // mov  r1, #1
 emit(0xe5841000);                  // str  r1, [r4, #0]       (enable = 1)
-emit(0xe2843f69);                  // add  r3, r4, #0x1a4     (0x69 ror 30 = 0x1a4 = &gain_curve[104])
-emit(0xe3a02b01);                  // mov  r2, #1024          (1 ror 22 = 0x400 = 1024)
-emit(0xe3a01018);                  // mov  r1, #24            (24 entries: idx 104..127)
-const loopPc = pc();
+emit(0xe5942130);                  // ldr  r2, [r4, #0x130]   (r2 = gain_curve[75], runtime unity)
+emit(0xe1a00222);                  // mov  r0, r2, lsr #4     (r0 = step & floor = base / 16)
+emit(0xe2843f4d);                  // add  r3, r4, #0x134     (0x4d ror 30 = 0x134 = &gain_curve[76])
+emit(0xe3a0100e);                  // mov  r1, #14            (14 taper entries: idx 76..89)
+const loop1Pc = pc();
+emit(0xe0422000);                  // sub  r2, r2, r0         (gain -= base/16)
 emit(0xe4832004);                  // str  r2, [r3], #4       (*p++ = gain)
-emit(0xe242202a);                  // sub  r2, r2, #42        (gain -= 42 -> ends at 58)
 emit(0xe2511001);                  // subs r1, r1, #1
-emit(bInsn(pc(), loopPc, 0x1));    // bne  loop
-emit(0xe8bd000e);                  // pop  {r1, r2, r3}
+emit(bInsn(pc(), loop1Pc, 0x1));   // bne  loop1
+emit(0xe3a01026);                  // mov  r1, #38            (38 floor entries: idx 90..127)
+const loop2Pc = pc();
+emit(0xe4830004);                  // str  r0, [r3], #4       (*p++ = base/16)
+emit(0xe2511001);                  // subs r1, r1, #1
+emit(bInsn(pc(), loop2Pc, 0x1));   // bne  loop2
+emit(0xe8bd000f);                  // pop  {r0, r1, r2, r3}
 emit(bInsn(pc(), 0x241af4, 0xe));  // b    0x241af4
 
 const bCsHook = bInsn(0x241ae0, CS_CAVE, 0xe);
