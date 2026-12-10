@@ -65,6 +65,8 @@ console.log("  0x241ae0 ->", hex(CS_CAVE), "insn=", hex(bCsHook));
 
 const insertIdx = lines.findIndex(l => l.startsWith("t dsp cfg"));
 const extra = [
+  // Ensure USB mode is MSC (not UVC/UAVC, which hijacks VideoEncPri via uvcd_fifo_start and blocks MP4 muxer!)
+  "t app test chg_usbmode msc",
   // All-I 4 Mbps Secondary H.264 (low-lag Wi-Fi recording preview)
   "writel 0x00aa8874 0x00000001",
   "writel 0x00aa8890 0x00000001",
