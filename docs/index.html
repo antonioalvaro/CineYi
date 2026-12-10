@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineYi — Digital Super 8 Cinema Mod for Yi 4K+</title>
+  <meta name="description" content="Turn a Xiaoyi (Yi) 4K+ into a true 10-bit HEVC All-I 150 Mbps Apple Log Open-Gate 24p Digital Super 8 cinema camera with a zero-copy Hardware Android Monitor App." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08080a;
+      --surface: #111216;
+      --surface-2: #17181e;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --dim: #6b7280;
+      --red: #e53935;
+      --gold: #f5c451;
+      --green: #34d399;
+      --blue: #60a5fa;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle film grain overlay */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.03;
+      background-image: radial-gradient(rgba(255,255,255,0.6) 0.5px, transparent 0.5px);
+      background-size: 3px 3px;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Nav */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      background: rgba(8, 8, 10, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.14em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.18s ease;
+      cursor: pointer;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .btn:hover { background: #22242d; border-color: rgba(255,255,255,0.3); }
+    .btn-primary {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: #ef4444; border-color: #ef4444; transform: translateY(-1px); }
+
+    /* Hero */
+    .hero {
+      padding: 84px 0 64px;
+      text-align: center;
+      position: relative;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      top: -100px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 680px;
+      height: 360px;
+      background: radial-gradient(ellipse at center, rgba(229, 57, 53, 0.14), transparent 70%);
+      pointer-events: none;
+      z-index: -1;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 10px var(--red);
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    h1 {
+      font-size: clamp(36px, 6vw, 64px);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      max-width: 860px;
+      margin: 0 auto 20px;
+    }
+    h1 span {
+      background: linear-gradient(135deg, #ffffff 30%, #f5c451 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      font-size: clamp(16px, 2vw, 19px);
+      color: var(--muted);
+      max-width: 660px;
+      margin: 0 auto 32px;
+    }
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 56px;
+    }
+
+    /* Spec Strip */
+    .spec-strip {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 80px;
+    }
+    .spec-cell {
+      background: var(--surface);
+      padding: 20px 14px;
+      text-align: center;
+    }
+    .spec-val {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .spec-lbl {
+      font-size: 11px;
+      color: var(--dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    /* Section headers */
+    section { padding: 72px 0; border-top: 1px solid var(--border); }
+    .sec-eyebrow {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 10px;
+    }
+    .sec-title {
+      font-size: clamp(26px, 3.6vw, 38px);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+    .sec-sub {
+      color: var(--muted);
+      max-width: 640px;
+      margin-bottom: 40px;
+      font-size: 15px;
+    }
+
+    /* Interactive Monitor Mockup */
+    .monitor-shell {
+      background: #040405;
+      border: 1px solid var(--border-strong);
+      border-radius: 26px;
+      padding: 14px;
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.75);
+      margin-bottom: 36px;
+    }
+    .monitor-screen {
+      position: relative;
+      aspect-ratio: 20 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      user-select: none;
+    }
+    .monitor-scene {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 68% 36%, rgba(255, 224, 155, 0.72) 0%, rgba(235, 130, 75, 0.35) 18%, transparent 45%),
+        radial-gradient(circle at 28% 58%, rgba(72, 130, 210, 0.42) 0%, transparent 42%),
+        linear-gradient(180deg, #1b2434 0%, #262936 42%, #181519 72%, #09090b 100%);
+      transition: filter 0.25s ease, transform 0.25s ease;
+    }
+    .monitor-scene.mode-log {
+      filter: contrast(0.62) saturate(0.55) brightness(1.12);
+    }
+    .monitor-scene.mode-709 {
+      filter: contrast(1.16) saturate(1.18) brightness(1.0);
+    }
+    .monitor-scene.mode-fc {
+      background:
+        radial-gradient(circle at 68% 36%, #f21f1f 0%, #f5db26 14%, #f58fb8 26%, #26d140 38%, transparent 56%),
+        radial-gradient(circle at 28% 58%, #0db8d9 0%, #1440e6 28%, transparent 50%),
+        linear-gradient(180deg, #1440e6 0%, #0db8d9 35%, #26d140 55%, #1440e6 78%, #730da6 100%);
+      filter: none;
+    }
+    .monitor-scene.zoomed { transform: scale(1.22); }
+    .monitor-scene.desqueezed { transform: scaleX(1.33); }
+    .monitor-scene.zoomed.desqueezed { transform: scale(1.18) scaleX(1.33); }
+
+    /* Reticle */
+    .reticle {
+      position: absolute;
+      inset: 14% 18%;
+      pointer-events: none;
+      border: 1px solid rgba(255,255,255,0.12);
+      transition: all 0.25s ease;
+    }
+    .reticle::before, .reticle::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      background: rgba(255,255,255,0.45);
+      transform: translate(-50%, -50%);
+    }
+    .reticle::before { width: 22px; height: 1px; }
+    .reticle::after { width: 1px; height: 22px; }
+    .monitor-screen.recording .reticle {
+      inset: 6px;
+      border: 4px solid #ef4444;
+      border-radius: 12px;
+    }
+
+    /* Floating Pills in Mockup */
+    .hud-top {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(18, 18, 18, 0.88);
+      border: 1px solid rgba(255,255,255,0.16);
+      font-family: var(--mono);
+      font-size: 11px;
+      z-index: 4;
+      white-space: nowrap;
+    }
+    .hud-sep { width: 1px; height: 12px; background: rgba(255,255,255,0.2); }
+    .hud-rec-pill {
+      position: absolute;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #dc2626;
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 12px;
+      border-radius: 4px;
+      z-index: 4;
+      display: none;
+    }
+    .monitor-screen.recording .hud-rec-pill { display: block; }
+
+    .hud-left, .hud-right {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 4;
+    }
+    .hud-left { left: 14px; }
+    .hud-right { right: 14px; align-items: center; }
+
+    .pill-btn {
+      width: 68px;
+      padding: 7px 6px;
+      border-radius: 18px;
+      background: rgba(22, 22, 22, 0.86);
+      border: 1px solid rgba(255,255,255,0.18);
+      color: #e5e7eb;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.25;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill-btn:hover { background: rgba(40, 40, 44, 0.92); }
+    .pill-btn.active { border-color: var(--gold); color: var(--gold); }
+
+    .rec-circle {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 3px solid #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      margin: 4px 0;
+      background: transparent;
+    }
+    .rec-circle-inner {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--red);
+      color: #fff;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.18s ease;
+    }
+    .monitor-screen.recording .rec-circle { border-color: #ef4444; }
+    .monitor-screen.recording .rec-circle-inner {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      font-size: 0;
+    }
+
+    .fc-legend {
+      position: absolute;
+      left: 94px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(16, 16, 16, 0.88);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--mono);
+      font-size: 9px;
+      z-index: 4;
+    }
+    .fc-legend.visible { display: flex; }
+    .fc-row { display: flex; align-items: center; gap: 6px; }
+    .fc-swatch { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+    .hud-bottom {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.62);
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: #d1d5db;
+      z-index: 4;
+      white-space: nowrap;
+    }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      transition: border-color 0.2s ease;
+    }
+    .card:hover { border-color: var(--border-strong); }
+    .card-tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--gold);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .card h3 {
+      font-size: 17px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Pipeline Flow */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 32px;
+    }
+    .pipe-step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      position: relative;
+    }
+    .pipe-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--red);
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .pipe-step h4 { font-size: 14px; margin-bottom: 6px; }
+    .pipe-step p { font-size: 12.5px; color: var(--muted); }
+
+    /* Code blocks */
+    .code-box {
+      background: #0c0d10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: #e5e7eb;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 12px;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { color: #fff; border-color: rgba(255,255,255,0.35); }
+
+    /* False Color Bar */
+    .ire-bar {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 8px;
+      margin-top: 24px;
+    }
+    .ire-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 10px;
+      text-align: center;
+    }
+    .ire-dot {
+      height: 8px;
+      border-radius: 99px;
+      margin-bottom: 8px;
+    }
+    .ire-pct {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .ire-name {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0 56px;
+      color: var(--dim);
+      font-size: 13px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .spec-strip { grid-template-columns: repeat(3, 1fr); }
+      .grid-3, .pipeline { grid-template-columns: 1fr 1fr; }
+      .ire-bar { grid-template-columns: repeat(4, 1fr); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .spec-strip, .grid-3, .grid-2, .pipeline { grid-template-columns: 1fr; }
+      .hud-left, .hud-right, .fc-legend { display: none !important; }
+      .monitor-screen { aspect-ratio: 16 / 9; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <svg width="34" height="22" viewBox="0 0 108 68" fill="none" aria-hidden="true">
+          <circle cx="32" cy="34" r="14" stroke="#FFFFFF" stroke-width="7.5" />
+          <circle cx="72" cy="34" r="20" stroke="#FFFFFF" stroke-width="7.5" />
+          <path d="M43 24 L56 44 M43 44 L56 24" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" />
+          <circle cx="72" cy="34" r="7.5" fill="#E53935" />
+        </svg>
+        CINEYI
+      </a>
+      <div class="nav-links">
+        <a href="#pipeline">IDSP Pipeline</a>
+        <a href="#monitor">Monitor App</a>
+        <a href="#workflow">Resolve &amp; Workflow</a>
+        <a href="#install">Install</a>
+      </div>
+      <a class="btn" href="https://github.com/antonioalvaro/CineYi" target="_blank" rel="noopener">GitHub Repo ↗</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container">
+      <div class="badge">
+        <span class="rec-dot"></span>
+        RAM-ONLY AUTOEXEC MOD &bull; YI 4K+ (AMBARELLA H2 / IMX377)
+      </div>
+      <h1>Turn a $100 Action Cam into a <span>Digital Super 8</span> Cinema Camera.</h1>
+      <p>
+        True 10-bit HEVC All-I at 150 Mbps, 2.7K 4:3 Open-Gate at hardware 24.000 fps, official Apple Log (IMX377 → Rec.2020), zero digital sharpening, and a custom hardware-accelerated Android cinema monitor — all loaded safely in RAM with zero firmware flashing.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">Quick Install Guide</a>
+        <a class="btn" href="https://github.com/antonioalvaro/CineYi/actions" target="_blank" rel="noopener">Download Android APK ↗</a>
+      </div>
+
+      <div class="spec-strip">
+        <div class="spec-cell">
+          <div class="spec-val">10-BIT HEVC</div>
+          <div class="spec-lbl">Main 10 All-I</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">2.7K 4:3</div>
+          <div class="spec-lbl">2720×2032 Open-Gate</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">24.000 FPS</div>
+          <div class="spec-lbl">Hardware True 24p</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">150 MBPS</div>
+          <div class="spec-lbl">Intra-Frame (M=1 N=1)</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">APPLE LOG</div>
+          <div class="spec-lbl">IMX377 → Rec.2020</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">320 KBPS</div>
+          <div class="spec-lbl">48kHz AAC • EQ Off</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section id="monitor">
+    <div class="container">
+      <div class="sec-eyebrow">Interactive Preview &bull; CineYi Monitor App</div>
+      <h2 class="sec-title">Zero-Copy Hardware Cinema Monitor for Android</h2>
+      <p class="sec-sub">
+        Bypassing libVLC and ExoPlayer, CineYi talks directly to the Yi 4K+ over 5 GHz Wi-Fi UDP RTSP and feeds both 10-bit HEVC (standby) and 960×720 3.5 Mbps All-I H.264 (recording) straight into Qualcomm's hardware MediaCodec + OpenGL ES 2.0 shaders. Click the buttons below to try the HUD:
+      </p>
+
+      <div class="monitor-shell">
+        <div class="monitor-screen" id="demoScreen">
+          <div class="monitor-scene mode-709 zoomed" id="demoScene"></div>
+          <div class="reticle"></div>
+
+          <div class="hud-top">
+            <svg width="24" height="16" viewBox="0 0 108 68" fill="none">
+              <circle cx="32" cy="34" r="14" stroke="#FFF" stroke-width="8" />
+              <circle cx="72" cy="34" r="20" stroke="#FFF" stroke-width="8" />
+              <path d="M43 24 L56 44 M43 44 L56 24" stroke="#FFF" stroke-width="8" stroke-linecap="round" />
+              <circle cx="72" cy="34" r="7.5" fill="#E53935" />
+            </svg>
+            <span class="hud-sep"></span>
+            <span>2.7K 4:3 24p</span>
+            <span class="hud-sep"></span>
+            <span style="color: var(--blue);">WI-FI</span>
+            <span class="hud-sep"></span>
+            <span style="color: var(--green);">CONN</span>
+            <span class="hud-sep"></span>
+            <span style="color: var(--gold);">BAT 84%</span>
+            <span class="hud-sep"></span>
+            <span style="color: #c4b5fd;">PAD</span>
+          </div>
+
+          <div class="hud-rec-pill" id="demoRecPill">● REC 00:00</div>
+
+          <div class="hud-left">
+            <button class="pill-btn active" id="demoMask">16:9<br/>ZOOM</button>
+            <button class="pill-btn" id="demoDesq">1.33X</button>
+            <button class="pill-btn active" id="demoLut">LUT<br/>709</button>
+            <button class="pill-btn" id="demoFc">FC OFF</button>
+          </div>
+
+          <div class="fc-legend" id="demoFcLegend">
+            <div class="fc-row"><span class="fc-swatch" style="background:#f21f1f"></span>CLIP 66%+</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#f5db26"></span>HIGH 60%</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#f58fb8"></span>SKIN 56%</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#26d140"></span>18%G 49%</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#0db8d9"></span>SHAD 36%</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#1440e6"></span>DEEP 25%</div>
+            <div class="fc-row"><span class="fc-swatch" style="background:#730da6"></span>CRSH 17%</div>
+          </div>
+
+          <div class="hud-right">
+            <button class="pill-btn" id="demoShutter">SHUTTER<br/>180°</button>
+            <button class="pill-btn" id="demoIso">ISO<br/>400</button>
+            <button class="rec-circle" id="demoRec" aria-label="Toggle Record">
+              <span class="rec-circle-inner">REC</span>
+            </button>
+            <button class="pill-btn" id="demoWb">WB<br/>5500K</button>
+            <button class="pill-btn" id="demoEv">EV<br/>0</button>
+          </div>
+
+          <div class="hud-bottom" id="demoStats">HEVC HW &bull; 640×480 &bull; 24.0 fps &bull; 1.02 Mbps &bull; UDP</div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-tag">OpenGL ES 2.0</div>
+          <h3>Real-Time LUT, False Color &amp; CAS</h3>
+          <p>Filmic Apple Log → Rec.709 monitoring LUT, independent Apple Log False Color with side IRE legend bar, and Contrast-Adaptive Sharpening on GPU.</p>
+        </div>
+        <div class="card">
+          <div class="card-tag">Framing &amp; Optics</div>
+          <h3>Zoomed 16:9, C4K, 3:2, 1:1, 9:16 &amp; 1.33×</h3>
+          <p>Shoot full 4:3 open-gate while monitoring zoomed 16:9, DCI 4K (1.90:1), 3:2, 1:1, or 9:16 — plus live 1.33× anamorphic desqueeze.</p>
+        </div>
+        <div class="card">
+          <div class="card-tag">Tactile Control</div>
+          <h3>Joy-Con Learn &amp; Remote-Only Mode</h3>
+          <p>Bind any Nintendo Switch Joy-Con button or stick direction in-app, switch to Remote Timecode Dashboard to save battery, and join Yi Wi-Fi in 1 tap.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pipeline">
+    <div class="container">
+      <div class="sec-eyebrow">Reverse-Engineered Ambarella H2 IDSP</div>
+      <h2 class="sec-title">Zero Firmware Flashing. Pure RAM-Only Precision.</h2>
+      <p class="sec-sub">
+        Instead of risking a bricked camera or disabling Ambarella's ADJ engine (which breaks black levels and auto-exposure), CineYi patches six <code>AmbaDSP_ImgSet*</code> hooks directly in RAM via <code>autoexec.ash</code> — reboot without the SD card and the camera is 100% stock.
+      </p>
+
+      <div class="pipeline">
+        <div class="pipe-step">
+          <div class="pipe-num">01 / SENSOR</div>
+          <h4>IMX377 Open-Gate 24.000p</h4>
+          <p>Remaps 1440p 24p slot to full 2720×2032 4:3 open-gate and patches hardware VMAX &amp; clocks from 23.976 → true 24.000 fps.</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-num">02 / DE-NOISE &amp; DETAIL</div>
+          <h4>Organic Sensor Grain</h4>
+          <p>Zero spatial/luma NR and zero digital sharpening, while keeping ISO-adaptive chroma-only 3D TNR active to eliminate color blotches.</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-num">03 / COLOR SCIENCE</div>
+          <h4>Apple Log + Rec.2020</h4>
+          <p>ColorMatrix2-calibrated 16³ 3D CC LUT (IMX377 → Linear Rec.2020), 12-bit Apple Log tone curve, BT.2020 full-range YUV, and highlight chroma roll-off.</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-num">04 / DUAL ENCODER</div>
+          <h4>150 Mbps All-I + 960×720 Preview</h4>
+          <p>Records 10-bit HEVC Main 10 All-I + 320 kbps AAC-LC (EQ bypassed) to SD while streaming 960×720 @ 3.5 Mbps All-I H.264 over 5 GHz Wi-Fi.</p>
+        </div>
+      </div>
+
+      <div class="ire-bar">
+        <div class="ire-chip"><div class="ire-dot" style="background:#730da6"></div><div class="ire-pct">15–17%</div><div class="ire-name">Black Floor</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#1440e6"></div><div class="ire-pct">25%</div><div class="ire-name">Deep Shadow</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#0db8d9"></div><div class="ire-pct">36%</div><div class="ire-name">Shadows</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#26d140"></div><div class="ire-pct">48.8%</div><div class="ire-name">18% Mid Grey</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#f58fb8"></div><div class="ire-pct">56–57%</div><div class="ire-name">Skin (+1 EV)</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#f5db26"></div><div class="ire-pct">60–65%</div><div class="ire-name">Highlights</div></div>
+        <div class="ire-chip"><div class="ire-dot" style="background:#f21f1f"></div><div class="ire-pct">69.5%</div><div class="ire-name">Sensor Clip</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="workflow">
+    <div class="container">
+      <div class="sec-eyebrow">Post-Production &amp; Metadata</div>
+      <h2 class="sec-title">Drop Straight into DaVinci Resolve.</h2>
+      <p class="sec-sub">
+        CineYi matches official Apple Log (Rec.2020) specs so you can grade with Resolve's built-in Color Space Transform — and the app automatically logs every clip's real phone date, time, and exposure metadata.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-tag">DaVinci Resolve CST</div>
+          <h3>Official Apple Log → Rec.709</h3>
+          <p>Set Input Color Space to <strong>Rec.2020</strong> and Input Gamma to <strong>Apple Log</strong>, or drop in the included 33³ <code>Yi4KPlus_AppleLog_Rec2020_to_Rec709.cube</code> LUT. Highlight chroma roll-off keeps clipped skies and lights cleanly neutral.</p>
+        </div>
+        <div class="card">
+          <div class="card-tag">Clip Metadata Helper</div>
+          <h3>Fix Yi's Resetting Clock Automatically</h3>
+          <p>Every recorded clip (<code>YI######.MP4</code>) is logged to <code>cineyi_clips.jsonl</code> with exact phone timestamps, resolution, shutter angle, ISO, WB, and EV — then renamed to <code>YI_YYYYMMDD_HHMM_001.MP4</code> with embedded MP4 metadata:</p>
+          <div class="code-box">
+            <code>node tools/apply_clip_meta.mjs cineyi_clips.jsonl /path/to/DCIM/101MEDIA --ffmpeg</code>
+            <button class="copy-btn" data-copy="node tools/apply_clip_meta.mjs cineyi_clips.jsonl /path/to/DCIM/101MEDIA --ffmpeg">Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="container">
+      <div class="sec-eyebrow">3-Minute Setup</div>
+      <h2 class="sec-title">Get Shooting in 3 Steps</h2>
+      <p class="sec-sub">Requires a Xiaoyi (Yi) 4K+ on firmware <code>Z18V13L_1.4.14</code> and a fast U3 / V30 microSD card (e.g., Lexar V30 U3 or SanDisk Extreme).</p>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-tag">Step 01 &bull; Camera</div>
+          <h3>Deploy <code>autoexec.ash</code></h3>
+          <p>Copy <code>scripts/test17_cineyi_full.ash</code> to the root of your SD card as <code>autoexec.ash</code>, or push it wirelessly over 5 GHz Wi-Fi:</p>
+          <div class="code-box">
+            <code>node tools/push_ash.mjs scripts/test17_cineyi_full.ash</code>
+            <button class="copy-btn" data-copy="node tools/push_ash.mjs scripts/test17_cineyi_full.ash">Copy</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-tag">Step 02 &bull; Android Monitor</div>
+          <h3>Install CineYi APK</h3>
+          <p>Download the latest signed <code>CineYi-debug-apk</code> from GitHub Actions (~2 MB), install on your Android phone, and power on the Yi 4K+ (wait ~15s until the LCD shifts to flat Apple Log).</p>
+        </div>
+        <div class="card">
+          <div class="card-tag">Step 03 &bull; Shoot</div>
+          <h3>Tap WI-FI &amp; Roll</h3>
+          <p>Tap <strong>WI-FI</strong> in CineYi to join your camera's 5 GHz AP in 1 tap. The app auto-initializes the 10-bit viewfinder pool, locks your framing mask, and logs every clip automatically.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>CINEYI</strong> &mdash; Open-source RAM-only cinema mod for Xiaoyi Yi 4K+ (Ambarella H2 / Sony IMX377).</div>
+      <div><a href="https://github.com/antonioalvaro/CineYi" target="_blank" rel="noopener">github.com/antonioalvaro/CineYi ↗</a></div>
+    </div>
+  </footer>
+
+  <script>
+    const screen = document.getElementById('demoScreen');
+    const scene = document.getElementById('demoScene');
+    const recPill = document.getElementById('demoRecPill');
+    const stats = document.getElementById('demoStats');
+    const fcLegend = document.getElementById('demoFcLegend');
+
+    const btnMask = document.getElementById('demoMask');
+    const btnDesq = document.getElementById('demoDesq');
+    const btnLut = document.getElementById('demoLut');
+    const btnFc = document.getElementById('demoFc');
+    const btnRec = document.getElementById('demoRec');
+    const btnIso = document.getElementById('demoIso');
+    const btnWb = document.getElementById('demoWb');
+    const btnEv = document.getElementById('demoEv');
+
+    let isRec = false, recSec = 0, recTimer = null;
+    let is709 = true, isFc = false, isZoom = true, isDesq = false;
+    const isos = ['AUTO', '400', '800', '1600', '3200', '6400'];
+    const wbs = ['AUTO', '3000K', '5500K', '6500K', 'NATIVE'];
+    const evs = ['-2.0', '-1.0', '0', '+1.0', '+2.0'];
+    let isoI = 1, wbI = 2, evI = 2;
+
+    function refreshScene() {
+      scene.className = 'monitor-scene';
+      if (isFc) scene.classList.add('mode-fc');
+      else if (is709) scene.classList.add('mode-709');
+      else scene.classList.add('mode-log');
+      if (isZoom) scene.classList.add('zoomed');
+      if (isDesq) scene.classList.add('desqueezed');
+      fcLegend.classList.toggle('visible', isFc);
+    }
+
+    btnMask.onclick = () => {
+      isZoom = !isZoom;
+      btnMask.innerHTML = isZoom ? '16:9<br/>ZOOM' : 'MASK<br/>OFF';
+      btnMask.classList.toggle('active', isZoom);
+      refreshScene();
+    };
+    btnDesq.onclick = () => {
+      isDesq = !isDesq;
+      btnDesq.classList.toggle('active', isDesq);
+      refreshScene();
+    };
+    btnLut.onclick = () => {
+      is709 = !is709;
+      btnLut.innerHTML = is709 ? 'LUT<br/>709' : 'LUT<br/>LOG';
+      btnLut.classList.toggle('active', is709);
+      refreshScene();
+    };
+    btnFc.onclick = () => {
+      isFc = !isFc;
+      btnFc.textContent = isFc ? 'FC ON' : 'FC OFF';
+      btnFc.classList.toggle('active', isFc);
+      refreshScene();
+    };
+    btnIso.onclick = () => {
+      isoI = (isoI + 1) % isos.length;
+      btnIso.innerHTML = 'ISO<br/>' + isos[isoI];
+    };
+    btnWb.onclick = () => {
+      wbI = (wbI + 1) % wbs.length;
+      btnWb.innerHTML = 'WB<br/>' + wbs[wbI];
+    };
+    btnEv.onclick = () => {
+      evI = (evI + 1) % evs.length;
+      btnEv.innerHTML = 'EV<br/>' + evs[evI];
+    };
+    btnRec.onclick = () => {
+      isRec = !isRec;
+      screen.classList.toggle('recording', isRec);
+      if (isRec) {
+        recSec = 0;
+        recPill.textContent = '● REC 00:00';
+        stats.textContent = 'H264 HW • 960×720 • 24.0 fps • 3.52 Mbps • UDP';
+        recTimer = setInterval(() => {
+          recSec++;
+          const m = String(Math.floor(recSec / 60)).padStart(2, '0');
+          const s = String(recSec % 60).padStart(2, '0');
+          recPill.textContent = `● REC ${m}:${s}`;
+        }, 1000);
+      } else {
+        clearInterval(recTimer);
+        stats.textContent = 'HEVC HW • 640×480 • 24.0 fps • 1.02 Mbps • UDP';
+      }
+    };
+
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.onclick = () => {
+        navigator.clipboard?.writeText(btn.dataset.copy);
+        const orig = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = orig, 1400);
+      };
+    });
+  </script>
+</body>
+</html>
