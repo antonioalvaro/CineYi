@@ -125,6 +125,12 @@ class YiCameraClient(
     @Volatile private var pendingUploadCallback: ((String) -> Unit)? = null
     @Volatile private var pendingUploadMd5: String = ""
     @Volatile private var pendingUploadRetryRel: Boolean = false
+    @Volatile private var dataSocket: Socket? = null
+
+    private fun closeDataSocket() {
+        try { dataSocket?.close() } catch (_: Exception) {}
+        dataSocket = null
+    }
 
     fun connect() {
         disconnect()
@@ -150,6 +156,7 @@ class YiCameraClient(
     fun disconnect() {
         isConnected = false
         token = 0
+        closeDataSocket()
         readJob?.cancel()
         try { socket?.close() } catch (_: Exception) {}
         socket = null
@@ -243,12 +250,20 @@ class YiCameraClient(
                 pendingUploadMd5 = md5
                 pendingUploadRetryRel = true
                 pendingUploadCallback = onStatus
-                // Stop Wi-Fi viewfinder first (Yi rejects put_file while VF is streaming!)
-                onStatus("Stopping VF & preparing upload (${ashBytes.size} bytes)...")
+                // 1. Stop Wi-Fi viewfinder first (Yi rejects put_file while VF is streaming!)
+                onStatus("Stopping VF & opening data port 8787...")
                 sendJson(JSONObject().put("msg_id", 260).put("token", token))
-                delay(600)
+                delay(500)
+                // 2. Ambarella datasvc REQUIRES TCP port 8787 to be connected BEFORE msg_id 1286!
+                closeDataSocket()
+                val ds = Socket()
+                ds.connect(InetSocketAddress(host, 8787), 5000)
+                dataSocket = ds
+                delay(150)
+                // 3. cd to SD root and issue put_file (msg_id 1286)
+                onStatus("Requesting put_file (${ashBytes.size} bytes)...")
                 sendJson(JSONObject().put("msg_id", 1283).put("token", token).put("param", "/tmp/fuse_d"))
-                delay(200)
+                delay(150)
                 sendJson(
                     JSONObject()
                         .put("msg_id", 1286)
@@ -260,6 +275,7 @@ class YiCameraClient(
                 )
             } catch (e: Exception) {
                 pendingUploadBytes = null
+                closeDataSocket()
                 onStatus("Upload init err: ${e.message}")
             }
         }
@@ -450,16 +466,17 @@ class YiCameraClient(
                     if (rval == 0 && data != null) {
                         scope.launch {
                             try {
-                                cb?.invoke("Streaming ${data.size} bytes to port 8787...")
-                                Socket().use { ds ->
-                                    ds.connect(InetSocketAddress(host, 8787), 5000)
-                                    ds.getOutputStream().use { os ->
-                                        os.write(data)
-                                        os.flush()
-                                    }
+                                val ds = dataSocket ?: Socket().also {
+                                    it.connect(InetSocketAddress(host, 8787), 5000)
+                                    dataSocket = it
                                 }
+                                cb?.invoke("Streaming ${data.size} bytes over port 8787...")
+                                val os = ds.getOutputStream()
+                                os.write(data)
+                                os.flush()
                             } catch (e: Exception) {
                                 pendingUploadBytes = null
+                                closeDataSocket()
                                 cb?.invoke("Data port 8787 err: ${e.message}")
                             }
                         }
@@ -481,6 +498,7 @@ class YiCameraClient(
                         }
                     } else {
                         pendingUploadBytes = null
+                        closeDataSocket()
                         cb?.invoke("put_file rejected (rval=$rval)")
                     }
                 }
@@ -488,6 +506,7 @@ class YiCameraClient(
                     when (type) {
                         "put_file_complete" -> {
                             pendingUploadBytes = null
+                            closeDataSocket()
                             val cb = pendingUploadCallback
                             pendingUploadCallback = null
                             cb?.invoke("Upload complete! Rebooting Yi 4K+...")
@@ -498,6 +517,7 @@ class YiCameraClient(
                         }
                         "put_file_fail" -> {
                             pendingUploadBytes = null
+                            closeDataSocket()
                             val cb = pendingUploadCallback
                             pendingUploadCallback = null
                             cb?.invoke("Upload failed on camera (MD5 mismatch or SD full)")
