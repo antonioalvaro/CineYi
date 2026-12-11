@@ -101,6 +101,7 @@ class YiCameraClient(
         fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String)
         fun onClipRecorded(clipPath: String, fileSize: Long)
         fun onBatteryUpdated(percent: Int)
+        fun onStorageUpdated(usedKb: Long, totalKb: Long)
         fun onLog(message: String)
     }
 
@@ -120,6 +121,11 @@ class YiCameraClient(
     val isSupportedFirmware: Boolean
         get() = swVersion.contains("1.4.14") && swVersion.startsWith("Z18", ignoreCase = true)
     @Volatile private var didInit10BitPool: Boolean = false
+    @Volatile var autoStartViewfinder: Boolean = false
+    @Volatile private var lastKnownRes: String = ""
+    @Volatile private var pendingSpaceType: String = ""
+    @Volatile private var sdTotalKb: Long = 0L
+    @Volatile private var sdFreeKb: Long = 0L
     @Volatile private var gotRtspAfterStop: Boolean = false
     @Volatile private var pendingUploadBytes: ByteArray? = null
     @Volatile private var pendingUploadCallback: ((String) -> Unit)? = null
@@ -170,9 +176,26 @@ class YiCameraClient(
         }
     }
 
+    fun requestStorageSpace() {
+        if (token == 0 || !isConnected) return
+        pendingSpaceType = "total"
+        scope.launch {
+            sendJson(JSONObject().put("msg_id", 5).put("token", token).put("type", "total"))
+        }
+    }
+
     fun startViewfinder() {
         if (token == 0) return
         scope.launch {
+            if (!didInit10BitPool && lastKnownRes.isNotEmpty()) {
+                didInit10BitPool = true
+                val tmpRes = if (lastKnownRes == "1920x1080 24P 16:9") "1920x1440 24P 4:3" else "1920x1080 24P 16:9"
+                listener?.onLog("Auto-init 10-bit VF pool ($lastKnownRes)...")
+                sendSetting("video_resolution", tmpRes)
+                delay(1300)
+                sendSetting("video_resolution", lastKnownRes)
+                delay(1200)
+            }
             sendJson(JSONObject().put("msg_id", 259).put("token", token))
         }
     }
@@ -373,6 +396,8 @@ class YiCameraClient(
                             delay(200)
                             val nowClock = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                             sendSetting("camera_clock", nowClock)
+                            delay(250)
+                            requestStorageSpace()
                         }
                     } else {
                         listener?.onConnectionChanged(false, "Session rejected ($rval)")
@@ -395,6 +420,26 @@ class YiCameraClient(
                 13 -> {
                     val pct = json.optString("param", "").toIntOrNull()
                     if (pct != null) listener?.onBatteryUpdated(pct)
+                }
+                5 -> {
+                    val kb = json.optLong("param", -1L)
+                    if (rval == 0 && kb >= 0L) {
+                        if (pendingSpaceType == "total") {
+                            sdTotalKb = kb
+                            pendingSpaceType = "free"
+                            scope.launch {
+                                delay(120)
+                                sendJson(JSONObject().put("msg_id", 5).put("token", token).put("type", "free"))
+                            }
+                        } else if (pendingSpaceType == "free") {
+                            sdFreeKb = kb
+                            pendingSpaceType = ""
+                            if (sdTotalKb > 0L) {
+                                val used = (sdTotalKb - sdFreeKb).coerceAtLeast(0L)
+                                listener?.onStorageUpdated(used, sdTotalKb)
+                            }
+                        }
+                    }
                 }
                 3 -> {
                     val arr = json.optJSONArray("param")
@@ -425,14 +470,17 @@ class YiCameraClient(
                             swVersion = fw
                             listener?.onFirmwareUpdated(fw, isSupportedFirmware)
                         }
-                        if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
+                        if (res.isNotEmpty()) {
+                            lastKnownRes = res
+                            listener?.onResolutionUpdated(res)
+                        }
                         listener?.onColorProfileUpdated(flatColor.equals("yi", ignoreCase = true))
                         listener?.onMicLevelUpdated(micLevel)
                         listener?.onExposureUpdated(shutter, iso, wb, ev)
 
                         // Auto-init 10-bit standby DRAM pool before starting Wi-Fi VF (msg_id 259):
-                        // prevents Ambarella hlenc_fbmgr Expected=2371200 Got=1912320 boot-time freeze!
-                        if (!didInit10BitPool) {
+                        // only when autoStartViewfinder is enabled; in Remote Mode keep VF off!
+                        if (!didInit10BitPool && autoStartViewfinder) {
                             didInit10BitPool = true
                             scope.launch {
                                 if (appStatus != "record" && res.isNotEmpty()) {
@@ -444,6 +492,11 @@ class YiCameraClient(
                                     delay(1200)
                                 }
                                 sendJson(JSONObject().put("msg_id", 259).put("token", token))
+                            }
+                        } else if (!autoStartViewfinder && appStatus != "record") {
+                            scope.launch {
+                                delay(200)
+                                sendJson(JSONObject().put("msg_id", 260).put("token", token))
                             }
                         }
                     }

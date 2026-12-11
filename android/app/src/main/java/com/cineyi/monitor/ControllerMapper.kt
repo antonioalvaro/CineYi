@@ -12,9 +12,9 @@ enum class CineAction(val prefKey: String, val label: String, val allowWhileReco
     MASK_NEXT("mask_next", "Cycle Framing Mask", true),
     DESQUEEZE_TOGGLE("desqueeze_toggle", "Toggle 1.33x Desqueeze", true),
     FEED_TOGGLE("feed_toggle", "Toggle Feed / Remote", true),
-    SHUTTER_NEXT("shutter_next", "Cycle Shutter Angle", false),
-    ISO_UP("iso_up", "ISO + (Higher)", false),
-    ISO_DOWN("iso_down", "ISO - (Lower)", false),
+    SHUTTER_NEXT("shutter_next", "Cycle Shutter Angle", true),
+    ISO_UP("iso_up", "ISO + (Higher)", true),
+    ISO_DOWN("iso_down", "ISO - (Lower)", true),
     WB_NEXT("wb_next", "Cycle White Balance", false),
     EV_UP("ev_up", "EV + (Brighter)", false),
     EV_DOWN("ev_down", "EV - (Darker)", false);

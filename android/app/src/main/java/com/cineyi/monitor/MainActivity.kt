@@ -5,7 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
@@ -22,57 +25,133 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.Locale
 
 class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
+    // Shared video stage (reparented between portrait & landscape without destroying GL surface!)
+    private lateinit var videoStage: FrameLayout
+    private lateinit var portraitVideoSlot: FrameLayout
+    private lateinit var landscapeVideoSlot: FrameLayout
     private lateinit var glMonitorView: GlVideoMonitorView
     private lateinit var cropOverlay: CropOverlayView
+
+    // Root containers
+    private lateinit var portraitRoot: LinearLayout
+    private lateinit var landscapeRoot: FrameLayout
+    private lateinit var settingsOverlay: LinearLayout
+
+    // Portrait views
+    private lateinit var pBtnLogo: ImageView
+    private lateinit var pBtnWifi: TextView
+    private lateinit var pBtnConn: TextView
+    private lateinit var pBatteryText: TextView
+    private lateinit var pBtnSettings: ImageView
+    private lateinit var pRemoteHeroCard: LinearLayout
+    private lateinit var pTimecodeText: TextView
+    private lateinit var pStateBadge: TextView
+    private lateinit var pResChip: TextView
+    private lateinit var pProfileChip: TextView
+    private lateinit var pClipsChip: TextView
+    private lateinit var pPreviewBox: FrameLayout
+    private lateinit var pPreviewTimecode: TextView
+    private lateinit var pPreviewBadge: TextView
+    private lateinit var pPreviewSpecs: TextView
+    private lateinit var pBtnExpandLandscape: ImageView
+    private lateinit var pPreviewResChip: TextView
+    private lateinit var pPreviewClipsChip: TextView
+    private lateinit var pBtnFeed: TextView
+    private lateinit var pBtnLut: TextView
+    private lateinit var pBtnMask: TextView
+    private lateinit var pBtnDesqueeze: TextView
+    private lateinit var pBtnFc: TextView
+    private lateinit var pBtnWav: TextView
+    private lateinit var pBtnMic: TextView
+    private lateinit var pCardShutter: LinearLayout
+    private lateinit var pCardIso: LinearLayout
+    private lateinit var pCardWb: LinearLayout
+    private lateinit var pCardEv: LinearLayout
+    private lateinit var pValShutter: TextView
+    private lateinit var pValIso: TextView
+    private lateinit var pValWb: TextView
+    private lateinit var pValEv: TextView
+    private lateinit var pBtnRecord: TextView
+    private lateinit var pRecCaption: TextView
+    private lateinit var pStatusFooter: TextView
+
+    // Landscape views
     private lateinit var statusText: TextView
     private lateinit var batteryText: TextView
     private lateinit var recTimerBanner: TextView
     private lateinit var clipCountText: TextView
-    private lateinit var btnController: TextView
-    private lateinit var btnLog: TextView
     private lateinit var streamSpecsText: TextView
     private lateinit var remoteDashboard: LinearLayout
     private lateinit var remoteTimecodeText: TextView
     private lateinit var remoteStateBadge: TextView
     private lateinit var remoteResChip: TextView
     private lateinit var remoteClipsChip: TextView
-
-    // Top / Left floating pills
     private lateinit var btnLogo: ImageView
     private lateinit var btnResolution: TextView
     private lateinit var btnColorProfile: TextView
-    private lateinit var btnMic: TextView
     private lateinit var btnCrop: TextView
     private lateinit var btnDesqueeze: TextView
     private lateinit var btnLook: TextView
     private lateinit var btnFalseColor: TextView
     private lateinit var btnPreview: TextView
-    private lateinit var btnWav: TextView
     private lateinit var btnWifi: TextView
     private lateinit var btnReconnect: TextView
-
-    // Right floating pills
+    private lateinit var btnLandscapeSettings: ImageView
     private lateinit var btnRecord: TextView
     private lateinit var btnShutter: TextView
     private lateinit var btnIso: TextView
     private lateinit var btnWb: TextView
     private lateinit var btnEv: TextView
 
+    // Settings views
+    private lateinit var btnSettingsBack: ImageView
+    private lateinit var rowSettingsWifi: LinearLayout
+    private lateinit var settingsConnBadge: TextView
+    private lateinit var switchAutoReconnect: SwitchCompat
+    private lateinit var switchStartPreview: SwitchCompat
+    private lateinit var rowSettingsResolution: LinearLayout
+    private lateinit var valSettingsResolution: TextView
+    private lateinit var rowSettingsColorProfile: LinearLayout
+    private lateinit var valSettingsColorProfile: TextView
+    private lateinit var rowSettingsMic: LinearLayout
+    private lateinit var valSettingsMic: TextView
+    private lateinit var valSettingsCodec: TextView
+    private lateinit var switchLiveFeed: SwitchCompat
+    private lateinit var rowSettingsGuides: LinearLayout
+    private lateinit var valSettingsGuides: TextView
+    private lateinit var switchFalseColor: SwitchCompat
+    private lateinit var switchKeepAwake: SwitchCompat
+    private lateinit var switchWavRec: SwitchCompat
+    private lateinit var rowSettingsWavSetup: LinearLayout
+    private lateinit var valSettingsWavSetup: TextView
+    private lateinit var rowSettingsController: LinearLayout
+    private lateinit var rowSettingsModManager: LinearLayout
+    private lateinit var rowSettingsDebugLog: LinearLayout
+    private lateinit var valSettingsStorage: TextView
+    private lateinit var progressSettingsStorage: ProgressBar
+    private lateinit var valSettingsFirmware: TextView
+
+    private lateinit var prefs: SharedPreferences
     private val yiClient = YiCameraClient()
     private lateinit var clipLogger: ClipMetadataLogger
     private lateinit var controllerMapper: ControllerMapper
@@ -81,14 +160,18 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var useTcpRtsp = false
+    private var suppressSwitchCallbacks = false
 
     private var isRecording = false
     private var isHlgProfile = false
     private var currentMicLevel = "high"
     private var wavRecEnabled = false
-    private var previewEnabled = true
+    private var previewEnabled = false
+    private var autoReconnect = true
+    private var keepScreenAwake = true
     private var desqueeze133 = false
     private var falseColorEnabled = false
+    private var warnedLowBattery = false
     private var recSeconds = 0
     private var yiWifiCallback: ConnectivityManager.NetworkCallback? = null
     private var currentPreset: VideoPreset = CINEYI_PRESETS.first()
@@ -109,26 +192,681 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     private val startRtspRunnable = Runnable {
-        if (yiClient.isConnected) startRtspStream()
+        if (yiClient.isConnected && previewEnabled) startRtspStream()
+    }
+
+    private val autoReconnectRunnable = Runnable {
+        if (autoReconnect && !yiClient.isConnected) {
+            yiClient.connect()
+        }
     }
 
     @Synchronized
     private fun logDebug(msg: String) {
-        val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val ts = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())
         val line = "[$ts] $msg"
         if (debugLog.size >= 80) debugLog.removeFirst()
         debugLog.addLast(line)
-        try {
-            logFile.appendText(line + "\n")
-        } catch (_: Exception) {}
+        try { logFile.appendText(line + "\n") } catch (_: Exception) {}
+    }
+
+    private val recTimerRunnable = object : Runnable {
+        override fun run() {
+            if (isRecording) {
+                recSeconds++
+                val hh = recSeconds / 3600
+                val mm = (recSeconds % 3600) / 60
+                val ss = recSeconds % 60
+                val tc = String.format(Locale.US, "%02d:%02d:%02d:00", hh, mm, ss)
+                recTimerBanner.text = String.format(Locale.US, "● REC %02d:%02d", recSeconds / 60, ss)
+                pTimecodeText.text = tc
+                pPreviewTimecode.text = tc
+                remoteTimecodeText.text = tc
+                mainHandler.postDelayed(this, 1000)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("cineyi_prefs", Context.MODE_PRIVATE)
+        previewEnabled = prefs.getBoolean("start_with_preview", false)
+        autoReconnect = prefs.getBoolean("auto_reconnect", true)
+        keepScreenAwake = prefs.getBoolean("keep_screen_awake", true)
+        applyKeepScreenAwake()
+
+        setContentView(R.layout.activity_main)
+
+        clipLogger = ClipMetadataLogger(this)
+        controllerMapper = ControllerMapper(this)
+        wavRecorder = SyncedWavRecorder(this)
+        ashUpdater = AshUpdater(this)
+        try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
+
+        bindViews()
+        wireListeners()
+
+        // Default initial state
+        applyFrameMask(FrameMask.ZOOM_16_9)
+        yiClient.autoStartViewfinder = previewEnabled
+        syncAllUi()
+        applyOrientationLayout(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+
+        yiClient.listener = this
+        bindToWifiNetwork()
+        acquireLowLatencyWifiLock()
+        initRtspPlayer()
+
+        glMonitorView.onLog = { msg -> logDebug(msg) }
+        glMonitorView.onSurfaceReady = { _ ->
+            if (yiClient.isConnected && previewEnabled) {
+                mainHandler.removeCallbacks(startRtspRunnable)
+                mainHandler.postDelayed(startRtspRunnable, 200)
+            }
+        }
+
+        mainHandler.postDelayed({ yiClient.connect() }, 300)
+    }
+
+    private fun bindViews() {
+        videoStage = findViewById(R.id.videoStage)
+        portraitVideoSlot = findViewById(R.id.portraitVideoSlot)
+        landscapeVideoSlot = findViewById(R.id.landscapeVideoSlot)
+        glMonitorView = findViewById(R.id.glMonitorView)
+        cropOverlay = findViewById(R.id.cropOverlay)
+
+        portraitRoot = findViewById(R.id.portraitRoot)
+        landscapeRoot = findViewById(R.id.landscapeRoot)
+        settingsOverlay = findViewById(R.id.settingsOverlay)
+
+        // Portrait
+        pBtnLogo = findViewById(R.id.pBtnLogo)
+        pBtnWifi = findViewById(R.id.pBtnWifi)
+        pBtnConn = findViewById(R.id.pBtnConn)
+        pBatteryText = findViewById(R.id.pBatteryText)
+        pBtnSettings = findViewById(R.id.pBtnSettings)
+        pRemoteHeroCard = findViewById(R.id.pRemoteHeroCard)
+        pTimecodeText = findViewById(R.id.pTimecodeText)
+        pStateBadge = findViewById(R.id.pStateBadge)
+        pResChip = findViewById(R.id.pResChip)
+        pProfileChip = findViewById(R.id.pProfileChip)
+        pClipsChip = findViewById(R.id.pClipsChip)
+        pPreviewBox = findViewById(R.id.pPreviewBox)
+        pPreviewTimecode = findViewById(R.id.pPreviewTimecode)
+        pPreviewBadge = findViewById(R.id.pPreviewBadge)
+        pPreviewSpecs = findViewById(R.id.pPreviewSpecs)
+        pBtnExpandLandscape = findViewById(R.id.pBtnExpandLandscape)
+        pPreviewResChip = findViewById(R.id.pPreviewResChip)
+        pPreviewClipsChip = findViewById(R.id.pPreviewClipsChip)
+        pBtnFeed = findViewById(R.id.pBtnFeed)
+        pBtnLut = findViewById(R.id.pBtnLut)
+        pBtnMask = findViewById(R.id.pBtnMask)
+        pBtnDesqueeze = findViewById(R.id.pBtnDesqueeze)
+        pBtnFc = findViewById(R.id.pBtnFc)
+        pBtnWav = findViewById(R.id.pBtnWav)
+        pBtnMic = findViewById(R.id.pBtnMic)
+        pCardShutter = findViewById(R.id.pCardShutter)
+        pCardIso = findViewById(R.id.pCardIso)
+        pCardWb = findViewById(R.id.pCardWb)
+        pCardEv = findViewById(R.id.pCardEv)
+        pValShutter = findViewById(R.id.pValShutter)
+        pValIso = findViewById(R.id.pValIso)
+        pValWb = findViewById(R.id.pValWb)
+        pValEv = findViewById(R.id.pValEv)
+        pBtnRecord = findViewById(R.id.pBtnRecord)
+        pRecCaption = findViewById(R.id.pRecCaption)
+        pStatusFooter = findViewById(R.id.pStatusFooter)
+
+        // Landscape
+        statusText = findViewById(R.id.statusText)
+        batteryText = findViewById(R.id.batteryText)
+        recTimerBanner = findViewById(R.id.recTimerBanner)
+        clipCountText = findViewById(R.id.clipCountText)
+        streamSpecsText = findViewById(R.id.streamSpecsText)
+        remoteDashboard = findViewById(R.id.remoteDashboard)
+        remoteTimecodeText = findViewById(R.id.remoteTimecodeText)
+        remoteStateBadge = findViewById(R.id.remoteStateBadge)
+        remoteResChip = findViewById(R.id.remoteResChip)
+        remoteClipsChip = findViewById(R.id.remoteClipsChip)
+        btnLogo = findViewById(R.id.btnLogo)
+        btnResolution = findViewById(R.id.btnResolution)
+        btnColorProfile = findViewById(R.id.btnColorProfile)
+        btnCrop = findViewById(R.id.btnCrop)
+        btnDesqueeze = findViewById(R.id.btnDesqueeze)
+        btnLook = findViewById(R.id.btnLook)
+        btnFalseColor = findViewById(R.id.btnFalseColor)
+        btnPreview = findViewById(R.id.btnPreview)
+        btnWifi = findViewById(R.id.btnWifi)
+        btnReconnect = findViewById(R.id.btnReconnect)
+        btnLandscapeSettings = findViewById(R.id.btnLandscapeSettings)
+        btnRecord = findViewById(R.id.btnRecord)
+        btnShutter = findViewById(R.id.btnShutter)
+        btnIso = findViewById(R.id.btnIso)
+        btnWb = findViewById(R.id.btnWb)
+        btnEv = findViewById(R.id.btnEv)
+
+        // Settings
+        btnSettingsBack = findViewById(R.id.btnSettingsBack)
+        rowSettingsWifi = findViewById(R.id.rowSettingsWifi)
+        settingsConnBadge = findViewById(R.id.settingsConnBadge)
+        switchAutoReconnect = findViewById(R.id.switchAutoReconnect)
+        switchStartPreview = findViewById(R.id.switchStartPreview)
+        rowSettingsResolution = findViewById(R.id.rowSettingsResolution)
+        valSettingsResolution = findViewById(R.id.valSettingsResolution)
+        rowSettingsColorProfile = findViewById(R.id.rowSettingsColorProfile)
+        valSettingsColorProfile = findViewById(R.id.valSettingsColorProfile)
+        rowSettingsMic = findViewById(R.id.rowSettingsMic)
+        valSettingsMic = findViewById(R.id.valSettingsMic)
+        valSettingsCodec = findViewById(R.id.valSettingsCodec)
+        switchLiveFeed = findViewById(R.id.switchLiveFeed)
+        rowSettingsGuides = findViewById(R.id.rowSettingsGuides)
+        valSettingsGuides = findViewById(R.id.valSettingsGuides)
+        switchFalseColor = findViewById(R.id.switchFalseColor)
+        switchKeepAwake = findViewById(R.id.switchKeepAwake)
+        switchWavRec = findViewById(R.id.switchWavRec)
+        rowSettingsWavSetup = findViewById(R.id.rowSettingsWavSetup)
+        valSettingsWavSetup = findViewById(R.id.valSettingsWavSetup)
+        rowSettingsController = findViewById(R.id.rowSettingsController)
+        rowSettingsModManager = findViewById(R.id.rowSettingsModManager)
+        rowSettingsDebugLog = findViewById(R.id.rowSettingsDebugLog)
+        valSettingsStorage = findViewById(R.id.valSettingsStorage)
+        progressSettingsStorage = findViewById(R.id.progressSettingsStorage)
+        valSettingsFirmware = findViewById(R.id.valSettingsFirmware)
+    }
+
+    private fun wireListeners() {
+        val openModManager = View.OnClickListener {
+            if (isRecording) {
+                Toast.makeText(this, "Stop recording before opening Mod Manager", Toast.LENGTH_SHORT).show()
+            } else {
+                showModManagerDialog()
+            }
+        }
+        pBtnLogo.setOnClickListener(openModManager)
+        btnLogo.setOnClickListener(openModManager)
+        rowSettingsModManager.setOnClickListener(openModManager)
+
+        val openSettings = View.OnClickListener {
+            if (yiClient.isConnected) yiClient.requestStorageSpace()
+            syncSettingsUi()
+            settingsOverlay.visibility = View.VISIBLE
+        }
+        pBtnSettings.setOnClickListener(openSettings)
+        btnLandscapeSettings.setOnClickListener(openSettings)
+        btnSettingsBack.setOnClickListener { settingsOverlay.visibility = View.GONE }
+
+        val wifiClick = View.OnClickListener { connectToYiWifi() }
+        pBtnWifi.setOnClickListener(wifiClick)
+        btnWifi.setOnClickListener(wifiClick)
+        rowSettingsWifi.setOnClickListener {
+            if (yiClient.isConnected) {
+                stopRtspPlayer()
+                yiClient.connect()
+            } else {
+                connectToYiWifi()
+            }
+        }
+
+        val reconnectClick = View.OnClickListener {
+            stopRtspPlayer()
+            yiClient.connect()
+        }
+        pBtnConn.setOnClickListener(reconnectClick)
+        btnReconnect.setOnClickListener(reconnectClick)
+
+        val resClick = View.OnClickListener {
+            if (isRecording) Toast.makeText(this, "Stop recording to change resolution", Toast.LENGTH_SHORT).show()
+            else showResolutionPicker()
+        }
+        pResChip.setOnClickListener(resClick)
+        pPreviewResChip.setOnClickListener(resClick)
+        btnResolution.setOnClickListener(resClick)
+        remoteResChip.setOnClickListener(resClick)
+        rowSettingsResolution.setOnClickListener(resClick)
+
+        val profileClick = View.OnClickListener { toggleColorProfile() }
+        pProfileChip.setOnClickListener(profileClick)
+        btnColorProfile.setOnClickListener(profileClick)
+        rowSettingsColorProfile.setOnClickListener(profileClick)
+
+        val micClick = View.OnClickListener { cycleMicLevel() }
+        pBtnMic.setOnClickListener(micClick)
+        rowSettingsMic.setOnClickListener(micClick)
+
+        val feedClick = View.OnClickListener { setPreviewEnabled(!previewEnabled) }
+        pBtnFeed.setOnClickListener(feedClick)
+        btnPreview.setOnClickListener(feedClick)
+
+        val lutClick = View.OnClickListener {
+            glMonitorView.monitorLook = glMonitorView.monitorLook.next()
+            syncAllUi()
+        }
+        pBtnLut.setOnClickListener(lutClick)
+        btnLook.setOnClickListener(lutClick)
+
+        val maskClick = View.OnClickListener { applyFrameMask(cropOverlay.frameMask.next()) }
+        val maskLong = View.OnLongClickListener { showMaskPicker(); true }
+        pBtnMask.setOnClickListener(maskClick)
+        pBtnMask.setOnLongClickListener(maskLong)
+        btnCrop.setOnClickListener(maskClick)
+        btnCrop.setOnLongClickListener(maskLong)
+        rowSettingsGuides.setOnClickListener { showMaskPicker() }
+
+        val desqClick = View.OnClickListener {
+            desqueeze133 = !desqueeze133
+            glMonitorView.desqueeze133 = desqueeze133
+            cropOverlay.desqueeze133 = desqueeze133
+            syncAllUi()
+        }
+        pBtnDesqueeze.setOnClickListener(desqClick)
+        btnDesqueeze.setOnClickListener(desqClick)
+
+        val fcClick = View.OnClickListener { setFalseColorEnabled(!falseColorEnabled) }
+        pBtnFc.setOnClickListener(fcClick)
+        btnFalseColor.setOnClickListener(fcClick)
+
+        pBtnWav.setOnClickListener { toggleWavRec() }
+        pBtnWav.setOnLongClickListener { showWavSettingsMenu(); true }
+        rowSettingsWavSetup.setOnClickListener { showWavSettingsMenu() }
+
+        pBtnExpandLandscape.setOnClickListener {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            mainHandler.postDelayed({ requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }, 1500)
+        }
+
+        // Exposure: Shutter & ISO remain UNLOCKED while recording!
+        val shutterClick = View.OnClickListener { showShutterPicker() }
+        pCardShutter.setOnClickListener(shutterClick)
+        btnShutter.setOnClickListener(shutterClick)
+
+        val isoClick = View.OnClickListener { cycleIso() }
+        pCardIso.setOnClickListener(isoClick)
+        btnIso.setOnClickListener(isoClick)
+
+        val wbClick = View.OnClickListener { if (!isRecording) cycleWb() }
+        pCardWb.setOnClickListener(wbClick)
+        btnWb.setOnClickListener(wbClick)
+
+        val evClick = View.OnClickListener { if (!isRecording) cycleEv() }
+        pCardEv.setOnClickListener(evClick)
+        btnEv.setOnClickListener(evClick)
+
+        val recClick = View.OnClickListener {
+            logDebug("UI: tap ${if (isRecording) "STOP" else "REC"} (connected=${yiClient.isConnected})")
+            if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
+        }
+        pBtnRecord.setOnClickListener(recClick)
+        btnRecord.setOnClickListener(recClick)
+
+        val logClick = View.OnClickListener { showLogDialog() }
+        pClipsChip.setOnClickListener(logClick)
+        pPreviewClipsChip.setOnClickListener(logClick)
+        clipCountText.setOnClickListener(logClick)
+        remoteClipsChip.setOnClickListener(logClick)
+        statusText.setOnClickListener(logClick)
+        pStatusFooter.setOnClickListener(logClick)
+        rowSettingsDebugLog.setOnClickListener(logClick)
+
+        rowSettingsController.setOnClickListener {
+            if (isRecording) {
+                Toast.makeText(this, "Stop recording before remapping controller", Toast.LENGTH_SHORT).show()
+            } else {
+                showControllerMenu()
+            }
+        }
+
+        // Settings Switches
+        switchAutoReconnect.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            autoReconnect = checked
+            prefs.edit().putBoolean("auto_reconnect", checked).apply()
+        }
+        switchStartPreview.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean("start_with_preview", checked).apply()
+            yiClient.autoStartViewfinder = checked
+        }
+        switchLiveFeed.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            setPreviewEnabled(checked)
+        }
+        switchFalseColor.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            setFalseColorEnabled(checked)
+        }
+        switchKeepAwake.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            keepScreenAwake = checked
+            prefs.edit().putBoolean("keep_screen_awake", checked).apply()
+            applyKeepScreenAwake()
+        }
+        switchWavRec.setOnCheckedChangeListener { _, checked ->
+            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
+            if (checked != wavRecEnabled) toggleWavRec()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientationLayout(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
+
+    private fun applyOrientationLayout(isLandscape: Boolean) {
+        val targetSlot = if (isLandscape) landscapeVideoSlot else portraitVideoSlot
+        if (videoStage.parent !== targetSlot) {
+            (videoStage.parent as? ViewGroup)?.removeView(videoStage)
+            targetSlot.addView(
+                videoStage,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+        }
+        if (isLandscape) {
+            portraitRoot.visibility = View.GONE
+            landscapeRoot.visibility = View.VISIBLE
+            hideSystemUI()
+        } else {
+            landscapeRoot.visibility = View.GONE
+            portraitRoot.visibility = View.VISIBLE
+            showSystemUI()
+        }
+        syncPreviewVisibility()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (settingsOverlay.visibility == View.VISIBLE) {
+            settingsOverlay.visibility = View.GONE
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    private fun applyKeepScreenAwake() {
+        if (keepScreenAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun syncAllUi() {
+        // Preset & codec
+        pResChip.text = currentPreset.label
+        pPreviewResChip.text = currentPreset.label
+        btnResolution.text = currentPreset.label
+        remoteResChip.text = currentPreset.label
+        val clips = clipLogger.countExisting()
+        pClipsChip.text = "CLIPS: $clips"
+        pPreviewClipsChip.text = "CLIPS: $clips"
+        clipCountText.text = "CLIPS\n$clips"
+        remoteClipsChip.text = "CLIPS: $clips"
+
+        // Color profile
+        val profShort = if (isHlgProfile) "HLG" else "LOG"
+        val profColor = if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A")
+        pProfileChip.text = profShort
+        pProfileChip.setTextColor(profColor)
+        btnColorProfile.text = profShort
+        btnColorProfile.setTextColor(profColor)
+
+        // Mic
+        val micShort = when (currentMicLevel.lowercase()) {
+            "high" -> "HI"
+            "low" -> "LO"
+            else -> "OFF"
+        }
+        pBtnMic.text = "MIC: $micShort"
+        pBtnMic.setTextColor(if (currentMicLevel == "mute") Color.parseColor("#FCA5A5") else Color.parseColor("#E5E7EB"))
+
+        // LUT
+        val look = glMonitorView.monitorLook
+        val is709 = (look == MonitorLook.REC709)
+        btnLook.text = look.label
+        btnLook.setBackgroundResource(if (is709) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnLook.setTextColor(if (is709) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
+        pBtnLut.text = if (is709) "LUT: 709" else "LUT: LOG"
+        pBtnLut.setBackgroundResource(if (is709) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+
+        // Desqueeze
+        btnDesqueeze.setBackgroundResource(if (desqueeze133) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnDesqueeze.setTextColor(if (desqueeze133) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
+        pBtnDesqueeze.text = if (desqueeze133) "1.33X: ON" else "1.33X: OFF"
+        pBtnDesqueeze.setBackgroundResource(if (desqueeze133) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+
+        // False Color
+        btnFalseColor.text = if (falseColorEnabled) "FC ON" else "FC OFF"
+        btnFalseColor.setBackgroundResource(if (falseColorEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnFalseColor.setTextColor(if (falseColorEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
+        pBtnFc.text = if (falseColorEnabled) "FC: ON" else "FC: OFF"
+        pBtnFc.setBackgroundResource(if (falseColorEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+        pBtnFc.setTextColor(if (falseColorEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#9CA3AF"))
+
+        // WAV
+        pBtnWav.text = if (wavRecEnabled) "WAV: ON" else "WAV: OFF"
+        pBtnWav.setBackgroundResource(if (wavRecEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+        pBtnWav.setTextColor(if (wavRecEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#9CA3AF"))
+
+        // Exposure readouts
+        val shutterDisp = if (currentShutterAngle == ShutterAngle.AUTO) {
+            if (currentShutterYi == "auto") "AUTO" else currentShutterYi
+        } else {
+            "${currentShutterAngle.actualAngleLabel(currentPreset.fps, yiClient.isPalStandard)} ($currentShutterYi)"
+        }
+        pValShutter.text = shutterDisp
+        btnShutter.text = if (currentShutterYi == "auto") "SHUTTER\nAUTO" else "${currentShutterAngle.actualAngleLabel(currentPreset.fps, yiClient.isPalStandard)}\n$currentShutterYi"
+        pValIso.text = currentIso.uppercase()
+        btnIso.text = "ISO\n${currentIso.uppercase()}"
+        pValWb.text = currentWb.uppercase()
+        btnWb.text = "WB\n${currentWb.uppercase()}"
+        pValEv.text = currentEv
+        btnEv.text = "EV\n$currentEv"
+
+        syncPreviewVisibility()
+        syncSettingsUi()
+    }
+
+    private fun syncPreviewVisibility() {
+        pBtnFeed.text = if (previewEnabled) "FEED: ON" else "FEED: OFF"
+        pBtnFeed.setBackgroundResource(if (previewEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+        pBtnFeed.setTextColor(if (previewEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#FFFFFF"))
+
+        btnPreview.text = if (previewEnabled) "FEED\nON" else "FEED\nOFF"
+        btnPreview.setTextColor(if (previewEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5"))
+
+        if (previewEnabled) {
+            pRemoteHeroCard.visibility = View.GONE
+            pPreviewBox.visibility = View.VISIBLE
+            glMonitorView.visibility = View.VISIBLE
+            cropOverlay.showReticle = true
+            remoteDashboard.visibility = View.GONE
+        } else {
+            pPreviewBox.visibility = View.GONE
+            pRemoteHeroCard.visibility = View.VISIBLE
+            glMonitorView.visibility = View.INVISIBLE
+            cropOverlay.showReticle = false
+            remoteDashboard.visibility = View.VISIBLE
+            streamSpecsText.text = "REMOTE MODE • PREVIEW OFF"
+            pPreviewSpecs.text = "REMOTE MODE • PREVIEW OFF"
+        }
+    }
+
+    private fun syncSettingsUi() {
+        suppressSwitchCallbacks = true
+        settingsConnBadge.text = if (yiClient.isConnected) "● CONN" else "● OFFLINE"
+        settingsConnBadge.setTextColor(if (yiClient.isConnected) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5"))
+        switchAutoReconnect.isChecked = autoReconnect
+        switchStartPreview.isChecked = prefs.getBoolean("start_with_preview", false)
+        valSettingsResolution.text = currentPreset.label
+        valSettingsColorProfile.text = if (isHlgProfile) "HLG / Rec.2020" else "Apple Log / Rec.2020"
+        valSettingsColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
+        valSettingsMic.text = currentMicLevel.uppercase()
+        valSettingsCodec.text = if (currentPreset.label.startsWith("4K")) {
+            "H.265 10-Bit 190Mbps Long-GOP"
+        } else {
+            "H.265 10-Bit 175Mbps ALL-I"
+        }
+        switchLiveFeed.isChecked = previewEnabled
+        valSettingsGuides.text = cropOverlay.frameMask.label.replace("\n", " ")
+        switchFalseColor.isChecked = falseColorEnabled
+        switchKeepAwake.isChecked = keepScreenAwake
+        switchWavRec.isChecked = wavRecEnabled
+        valSettingsWavSetup.text = "${wavRecorder.sampleRate / 1000}kHz ${if (wavRecorder.isStereo) "Stereo" else "Mono"}"
+        valSettingsFirmware.text = when {
+            !yiClient.isConnected -> "Not connected"
+            yiClient.swVersion.isEmpty() -> "Reading..."
+            yiClient.isSupportedFirmware -> "${yiClient.swVersion.take(14)} ✓"
+            else -> "⚠ ${yiClient.swVersion.take(14)}"
+        }
+        suppressSwitchCallbacks = false
+    }
+
+    private fun setPreviewEnabled(enabled: Boolean) {
+        if (previewEnabled == enabled) return
+        previewEnabled = enabled
+        yiClient.autoStartViewfinder = enabled
+        syncAllUi()
+        if (enabled) {
+            if (yiClient.isConnected) {
+                yiClient.startViewfinder()
+                mainHandler.removeCallbacks(startRtspRunnable)
+                mainHandler.postDelayed(startRtspRunnable, 600)
+            }
+        } else {
+            stopRtspPlayer()
+            if (yiClient.isConnected && !isRecording) {
+                yiClient.stopViewfinder()
+            }
+        }
+    }
+
+    private fun setFalseColorEnabled(enabled: Boolean) {
+        falseColorEnabled = enabled
+        glMonitorView.falseColorEnabled = enabled
+        cropOverlay.showFalseColorLegend = enabled
+        syncAllUi()
+    }
+
+    private fun toggleColorProfile() {
+        isHlgProfile = !isHlgProfile
+        syncAllUi()
+        yiClient.setSetting("video_flat_color", if (isHlgProfile) "yi" else "flat")
+    }
+
+    private fun applyFrameMask(mask: FrameMask) {
+        cropOverlay.frameMask = mask
+        glMonitorView.zoomTargetAspect = if (mask.zoomToFill) mask.aspect else 0f
+        btnCrop.text = mask.label
+        val shortMask = mask.label.replace("\n", " ")
+        pBtnMask.text = "MASK: $shortMask"
+        pBtnMask.setBackgroundResource(if (mask != FrameMask.OFF) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+        valSettingsGuides.text = shortMask
+    }
+
+    private fun showMaskPicker() {
+        val masks = FrameMask.entries
+        val labels = masks.map { it.label.replace("\n", " ") }.toTypedArray()
+        val checked = masks.indexOf(cropOverlay.frameMask).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Framing Mask")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                applyFrameMask(masks[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun cycleMicLevel() {
+        val idx = YI_MIC_OPTIONS.indexOf(currentMicLevel)
+        currentMicLevel = YI_MIC_OPTIONS[(idx + 1) % YI_MIC_OPTIONS.size]
+        syncAllUi()
+        yiClient.setSetting("mic_level", currentMicLevel)
+    }
+
+    private fun toggleWavRec() {
+        if (!wavRecEnabled) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                syncSettingsUi()
+                return
+            }
+            wavRecEnabled = true
+        } else {
+            wavRecEnabled = false
+            wavRecorder.stop()
+        }
+        syncAllUi()
+    }
+
+    private fun showWavSettingsMenu() {
+        val devices = wavRecorder.listInputDevices()
+        val curDevLabel = devices.firstOrNull { it.first == wavRecorder.preferredDeviceId }?.second ?: "Auto"
+        val items = arrayOf(
+            "Input Mic: $curDevLabel",
+            "Processing: ${wavRecorder.processing.label}",
+            "Channels: ${if (wavRecorder.isStereo) "Stereo (2ch)" else "Mono (1ch)"}",
+            "Sample Rate: ${wavRecorder.sampleRate / 1000} kHz"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("WAV Recorder Settings")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        val labels = devices.map { it.second }.toTypedArray()
+                        val checked = devices.indexOfFirst { it.first == wavRecorder.preferredDeviceId }.coerceAtLeast(0)
+                        AlertDialog.Builder(this)
+                            .setTitle("Select Input Mic")
+                            .setSingleChoiceItems(labels, checked) { d, i ->
+                                wavRecorder.preferredDeviceId = devices[i].first
+                                d.dismiss()
+                                syncSettingsUi()
+                                showWavSettingsMenu()
+                            }
+                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
+                            .show()
+                    }
+                    1 -> {
+                        val procs = WavAudioProcessing.entries
+                        val labels = procs.map { it.label }.toTypedArray()
+                        val checked = procs.indexOf(wavRecorder.processing).coerceAtLeast(0)
+                        AlertDialog.Builder(this)
+                            .setTitle("Audio Processing")
+                            .setSingleChoiceItems(labels, checked) { d, i ->
+                                wavRecorder.processing = procs[i]
+                                d.dismiss()
+                                syncSettingsUi()
+                                showWavSettingsMenu()
+                            }
+                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
+                            .show()
+                    }
+                    2 -> {
+                        wavRecorder.isStereo = !wavRecorder.isStereo
+                        syncSettingsUi()
+                        showWavSettingsMenu()
+                    }
+                    3 -> {
+                        wavRecorder.sampleRate = if (wavRecorder.sampleRate == 48000) 44100 else 48000
+                        syncSettingsUi()
+                        showWavSettingsMenu()
+                    }
+                }
+            }
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            wavRecEnabled = true
+            syncAllUi()
+            Toast.makeText(this, "Synced 48kHz WAV REC enabled", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showModManagerDialog() {
         val stable = ashUpdater.getStable()
         val beta = ashUpdater.getBeta()
-        if (yiClient.isConnected && yiClient.swVersion.isEmpty()) {
-            yiClient.refreshSettings()
-        }
+        if (yiClient.isConnected && yiClient.swVersion.isEmpty()) yiClient.refreshSettings()
         val fwLine = when {
             !yiClient.isConnected -> "Camera: Not connected"
             yiClient.swVersion.isEmpty() -> "Camera FW: Reading... (tap again in 1s)"
@@ -141,7 +879,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             "3. Install Beta → Yi & Reboot (${if (beta.exists) beta.version else "Not fetched"})",
             "4. Restore Stock (Remove autoexec.ash & Reboot)"
         )
-
         AlertDialog.Builder(this)
             .setTitle("CineYi Mod Manager\n$fwLine")
             .setItems(items) { _, which ->
@@ -200,6 +937,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             runOnUiThread {
                 logDebug("MOD: $msg")
                 statusText.text = msg
+                pStatusFooter.text = msg
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
@@ -217,164 +955,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             }
             .setNegativeButton("Close", null)
             .show()
-    }
-
-    private val recTimerRunnable = object : Runnable {
-        override fun run() {
-            if (isRecording) {
-                recSeconds++
-                val hh = recSeconds / 3600
-                val mm = (recSeconds % 3600) / 60
-                val ss = recSeconds % 60
-                recTimerBanner.text = String.format("● REC %02d:%02d", recSeconds / 60, ss)
-                remoteTimecodeText.text = String.format("%02d:%02d:%02d", hh, mm, ss)
-                mainHandler.postDelayed(this, 1000)
-            }
-        }
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(R.layout.activity_main)
-        hideSystemUI()
-
-        clipLogger = ClipMetadataLogger(this)
-        controllerMapper = ControllerMapper(this)
-        wavRecorder = SyncedWavRecorder(this)
-        ashUpdater = AshUpdater(this)
-
-        glMonitorView = findViewById(R.id.glMonitorView)
-        cropOverlay = findViewById(R.id.cropOverlay)
-        statusText = findViewById(R.id.statusText)
-        batteryText = findViewById(R.id.batteryText)
-        recTimerBanner = findViewById(R.id.recTimerBanner)
-        clipCountText = findViewById(R.id.clipCountText)
-        btnController = findViewById(R.id.btnController)
-        btnLog = findViewById(R.id.btnLog)
-        streamSpecsText = findViewById(R.id.streamSpecsText)
-        remoteDashboard = findViewById(R.id.remoteDashboard)
-        remoteTimecodeText = findViewById(R.id.remoteTimecodeText)
-        remoteStateBadge = findViewById(R.id.remoteStateBadge)
-        remoteResChip = findViewById(R.id.remoteResChip)
-        remoteClipsChip = findViewById(R.id.remoteClipsChip)
-        try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
-
-        btnLogo = findViewById(R.id.btnLogo)
-        btnResolution = findViewById(R.id.btnResolution)
-        btnColorProfile = findViewById(R.id.btnColorProfile)
-        btnMic = findViewById(R.id.btnMic)
-        btnCrop = findViewById(R.id.btnCrop)
-        btnDesqueeze = findViewById(R.id.btnDesqueeze)
-        btnLook = findViewById(R.id.btnLook)
-        btnFalseColor = findViewById(R.id.btnFalseColor)
-        btnPreview = findViewById(R.id.btnPreview)
-        btnWav = findViewById(R.id.btnWav)
-        btnWifi = findViewById(R.id.btnWifi)
-        btnReconnect = findViewById(R.id.btnReconnect)
-
-        btnRecord = findViewById(R.id.btnRecord)
-        btnShutter = findViewById(R.id.btnShutter)
-        btnIso = findViewById(R.id.btnIso)
-        btnWb = findViewById(R.id.btnWb)
-        btnEv = findViewById(R.id.btnEv)
-
-        btnResolution.text = currentPreset.label
-        remoteResChip.text = currentPreset.label
-        applyFrameMask(FrameMask.ZOOM_16_9)
-        updateLookUi()
-        val existingClips = clipLogger.countExisting()
-        clipCountText.text = "CLIPS\n$existingClips"
-        remoteClipsChip.text = "CLIPS: $existingClips"
-
-        // Left / Top handlers
-        btnLogo.setOnClickListener {
-            if (isRecording) {
-                Toast.makeText(this, "Stop recording before opening Mod Manager", Toast.LENGTH_SHORT).show()
-            } else {
-                showModManagerDialog()
-            }
-        }
-        btnResolution.setOnClickListener { showResolutionPicker() }
-        btnColorProfile.setOnClickListener {
-            isHlgProfile = !isHlgProfile
-            updateColorProfileUi()
-            yiClient.setSetting("video_flat_color", if (isHlgProfile) "yi" else "flat")
-        }
-        btnMic.setOnClickListener { cycleMicLevel() }
-        btnWav.setOnClickListener { toggleWavRec() }
-        btnWav.setOnLongClickListener {
-            showWavSettingsMenu()
-            true
-        }
-        btnCrop.setOnClickListener {
-            applyFrameMask(cropOverlay.frameMask.next())
-        }
-        btnCrop.setOnLongClickListener {
-            showMaskPicker()
-            true
-        }
-        btnDesqueeze.setOnClickListener {
-            desqueeze133 = !desqueeze133
-            glMonitorView.desqueeze133 = desqueeze133
-            cropOverlay.desqueeze133 = desqueeze133
-            btnDesqueeze.setBackgroundResource(if (desqueeze133) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
-            btnDesqueeze.setTextColor(if (desqueeze133) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
-        }
-        btnLook.setOnClickListener {
-            glMonitorView.monitorLook = glMonitorView.monitorLook.next()
-            updateLookUi()
-        }
-        btnFalseColor.setOnClickListener {
-            falseColorEnabled = !falseColorEnabled
-            glMonitorView.falseColorEnabled = falseColorEnabled
-            cropOverlay.showFalseColorLegend = falseColorEnabled
-            btnFalseColor.text = if (falseColorEnabled) "FC ON" else "FC OFF"
-            btnFalseColor.setBackgroundResource(if (falseColorEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
-            btnFalseColor.setTextColor(if (falseColorEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
-        }
-        btnPreview.setOnClickListener { togglePreviewMode() }
-        btnWifi.setOnClickListener { connectToYiWifi() }
-        btnReconnect.setOnClickListener {
-            stopRtspPlayer()
-            yiClient.connect()
-        }
-
-        // Right sidebar handlers
-        btnRecord.setOnClickListener {
-            logDebug("UI: tap ${if (isRecording) "STOP" else "REC"} (connected=${yiClient.isConnected})")
-            if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
-        }
-        btnShutter.setOnClickListener { if (!isRecording) showShutterPicker() }
-        btnIso.setOnClickListener { if (!isRecording) cycleIso() }
-        btnWb.setOnClickListener { if (!isRecording) cycleWb() }
-        btnEv.setOnClickListener { if (!isRecording) cycleEv() }
-
-        // Open Joy-Con / Controller mapping submenu & debug log viewer
-        btnController.setOnClickListener {
-            if (isRecording) {
-                Toast.makeText(this, "Stop recording before remapping controller", Toast.LENGTH_SHORT).show()
-            } else {
-                showControllerMenu()
-            }
-        }
-        btnLog.setOnClickListener { showLogDialog() }
-        statusText.setOnClickListener { showLogDialog() }
-
-        yiClient.listener = this
-        bindToWifiNetwork()
-        acquireLowLatencyWifiLock()
-        initRtspPlayer()
-
-        glMonitorView.onLog = { msg -> logDebug(msg) }
-        glMonitorView.onSurfaceReady = { _ ->
-            if (yiClient.isConnected) {
-                mainHandler.removeCallbacks(startRtspRunnable)
-                mainHandler.postDelayed(startRtspRunnable, 200)
-            }
-        }
-
-        mainHandler.postDelayed({ yiClient.connect() }, 300)
     }
 
     private fun acquireLowLatencyWifiLock() {
@@ -420,7 +1000,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             override fun onPlaying(info: String) {
                 runOnUiThread {
                     logDebug("HW Playing: $info (rec=$isRecording)")
-                    statusText.text = if (isRecording) "REC • ${currentPreset.label} ($info)" else "LIVE • ${currentPreset.label} ($info)"
+                    val msg = if (isRecording) "REC • ${currentPreset.label} ($info)" else "LIVE • ${currentPreset.label} ($info)"
+                    statusText.text = msg
+                    pStatusFooter.text = msg
                 }
             }
 
@@ -435,10 +1017,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             }
 
             override fun onStreamStats(codec: String, width: Int, height: Int, fps: Float, bitrateKbps: Int, transport: String) {
-                val brStr = if (bitrateKbps >= 1000) String.format("%.2f Mbps", bitrateKbps / 1000f) else "$bitrateKbps kbps"
-                val line = String.format("%s • %dx%d • %.1f fps • %s • %s", codec, width, height, fps, brStr, transport)
+                val brStr = if (bitrateKbps >= 1000) String.format(Locale.US, "%.2f Mbps", bitrateKbps / 1000f) else "$bitrateKbps kbps"
+                val line = String.format(Locale.US, "%s • %dx%d • %.1f fps • %s • %s", codec, width, height, fps, brStr, transport)
                 runOnUiThread {
                     streamSpecsText.text = line
+                    pPreviewSpecs.text = line
                 }
             }
 
@@ -447,6 +1030,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     useTcpRtsp = !useTcpRtsp
                     logDebug("RTSP err: $message -> retry (${if (useTcpRtsp) "TCP" else "UDP"})")
                     statusText.text = "RTSP retrying..."
+                    pStatusFooter.text = "RTSP retrying..."
                     mainHandler.removeCallbacks(startRtspRunnable)
                     mainHandler.postDelayed(startRtspRunnable, 800)
                 }
@@ -458,173 +1042,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
     }
 
-    private fun applyFrameMask(mask: FrameMask) {
-        cropOverlay.frameMask = mask
-        glMonitorView.zoomTargetAspect = if (mask.zoomToFill) mask.aspect else 0f
-        btnCrop.text = mask.label
-    }
-
-    private fun showMaskPicker() {
-        val masks = FrameMask.entries
-        val labels = masks.map { it.label.replace("\n", " ") }.toTypedArray()
-        val checked = masks.indexOf(cropOverlay.frameMask).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Framing Mask")
-            .setSingleChoiceItems(labels, checked) { dialog, which ->
-                applyFrameMask(masks[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun updateColorProfileUi() {
-        btnColorProfile.text = if (isHlgProfile) "HLG" else "LOG"
-        btnColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
-    }
-
-    private fun cycleMicLevel() {
-        val idx = YI_MIC_OPTIONS.indexOf(currentMicLevel)
-        currentMicLevel = YI_MIC_OPTIONS[(idx + 1) % YI_MIC_OPTIONS.size]
-        updateMicUi()
-        yiClient.setSetting("mic_level", currentMicLevel)
-    }
-
-    private fun updateMicUi() {
-        val label = when (currentMicLevel.lowercase()) {
-            "high" -> "MIC HI"
-            "low" -> "MIC LO"
-            else -> "MIC OFF"
-        }
-        btnMic.text = label
-        btnMic.setTextColor(if (currentMicLevel == "mute") Color.parseColor("#FCA5A5") else Color.parseColor("#E5E7EB"))
-    }
-
-    private fun toggleWavRec() {
-        if (!wavRecEnabled) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-                return
-            }
-            wavRecEnabled = true
-        } else {
-            wavRecEnabled = false
-            wavRecorder.stop()
-        }
-        updateWavUi()
-    }
-
-    private fun showWavSettingsMenu() {
-        val devices = wavRecorder.listInputDevices()
-        val curDevLabel = devices.firstOrNull { it.first == wavRecorder.preferredDeviceId }?.second ?: "Auto"
-        val items = arrayOf(
-            "Input Mic: $curDevLabel",
-            "Processing: ${wavRecorder.processing.label}",
-            "Channels: ${if (wavRecorder.isStereo) "Stereo (2ch)" else "Mono (1ch)"}",
-            "Sample Rate: ${wavRecorder.sampleRate / 1000} kHz"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("WAV Recorder Settings (Long-press WAV)")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        val labels = devices.map { it.second }.toTypedArray()
-                        val checked = devices.indexOfFirst { it.first == wavRecorder.preferredDeviceId }.coerceAtLeast(0)
-                        AlertDialog.Builder(this)
-                            .setTitle("Select Input Mic")
-                            .setSingleChoiceItems(labels, checked) { d, i ->
-                                wavRecorder.preferredDeviceId = devices[i].first
-                                d.dismiss()
-                                showWavSettingsMenu()
-                            }
-                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
-                            .show()
-                    }
-                    1 -> {
-                        val procs = WavAudioProcessing.entries
-                        val labels = procs.map { it.label }.toTypedArray()
-                        val checked = procs.indexOf(wavRecorder.processing).coerceAtLeast(0)
-                        AlertDialog.Builder(this)
-                            .setTitle("Audio Processing")
-                            .setSingleChoiceItems(labels, checked) { d, i ->
-                                wavRecorder.processing = procs[i]
-                                d.dismiss()
-                                showWavSettingsMenu()
-                            }
-                            .setNegativeButton("Back") { _, _ -> showWavSettingsMenu() }
-                            .show()
-                    }
-                    2 -> {
-                        wavRecorder.isStereo = !wavRecorder.isStereo
-                        showWavSettingsMenu()
-                    }
-                    3 -> {
-                        wavRecorder.sampleRate = if (wavRecorder.sampleRate == 48000) 44100 else 48000
-                        showWavSettingsMenu()
-                    }
-                }
-            }
-            .setPositiveButton("Done", null)
-            .show()
-    }
-
-    private fun updateWavUi() {
-        btnWav.text = if (wavRecEnabled) "WAV ON" else "WAV OFF"
-        btnWav.setBackgroundResource(if (wavRecEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
-        btnWav.setTextColor(if (wavRecEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#9CA3AF"))
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            wavRecEnabled = true
-            updateWavUi()
-            Toast.makeText(this, "Synced 48kHz WAV REC enabled", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun updateLookUi() {
-        val look = glMonitorView.monitorLook
-        btnLook.text = look.label
-        val is709 = (look == MonitorLook.REC709)
-        btnLook.setBackgroundResource(if (is709) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
-        btnLook.setTextColor(if (is709) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
-    }
-
-    private fun togglePreviewMode() {
-        previewEnabled = !previewEnabled
-        if (previewEnabled) {
-            btnPreview.text = "FEED\nON"
-            btnPreview.setTextColor(Color.parseColor("#6EE7B7"))
-            glMonitorView.visibility = View.VISIBLE
-            cropOverlay.showReticle = true
-            remoteDashboard.visibility = View.GONE
-            if (yiClient.isConnected) {
-                yiClient.startViewfinder()
-                mainHandler.removeCallbacks(startRtspRunnable)
-                mainHandler.postDelayed(startRtspRunnable, 500)
-            }
-        } else {
-            btnPreview.text = "FEED\nOFF"
-            btnPreview.setTextColor(Color.parseColor("#FCA5A5"))
-            stopRtspPlayer()
-            if (yiClient.isConnected && !isRecording) {
-                yiClient.stopViewfinder()
-            }
-            glMonitorView.visibility = View.INVISIBLE
-            cropOverlay.showReticle = false
-            remoteDashboard.visibility = View.VISIBLE
-            streamSpecsText.text = "REMOTE MODE • PREVIEW OFF"
-        }
-    }
-
     private fun connectToYiWifi() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                yiWifiCallback?.let {
-                    try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
-                }
+                yiWifiCallback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
                 val specifier = WifiNetworkSpecifier.Builder()
                     .setSsidPattern(PatternMatcher("YDXJ_", PatternMatcher.PATTERN_PREFIX))
                     .setWpa2Passphrase("1234567890")
@@ -640,10 +1062,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                         runOnUiThread {
                             logDebug("WI-FI: Joined Yi 5GHz AP!")
                             statusText.text = "Yi Wi-Fi joined, connecting..."
+                            pStatusFooter.text = "Yi Wi-Fi joined, connecting..."
                             mainHandler.postDelayed({ yiClient.connect() }, 500)
                         }
                     }
-
                     override fun onUnavailable() {
                         runOnUiThread {
                             logDebug("WI-FI: Yi AP cancelled/unavailable")
@@ -672,7 +1094,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun stopRtspPlayer() {
         mainHandler.removeCallbacks(startRtspRunnable)
         rtspPlayer.stop()
-        streamSpecsText.text = "STREAM: --"
+        streamSpecsText.text = if (previewEnabled) "STREAM: --" else "REMOTE MODE • PREVIEW OFF"
     }
 
     private fun showResolutionPicker() {
@@ -683,16 +1105,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val chosen = CINEYI_PRESETS[which]
                 currentPreset = chosen
-                btnResolution.text = chosen.label
-                remoteResChip.text = chosen.label
                 if (chosen.isOpenGate43 && cropOverlay.frameMask == FrameMask.OFF) {
                     applyFrameMask(FrameMask.ZOOM_16_9)
                 }
                 if (currentShutterAngle != ShutterAngle.AUTO) {
-                    val isPal = yiClient.isPalStandard
-                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, isPal)
-                    btnShutter.text = "${currentShutterAngle.actualAngleLabel(chosen.fps, isPal)}\n$currentShutterYi"
+                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, yiClient.isPalStandard)
                 }
+                syncAllUi()
                 stopRtspPlayer()
                 yiClient.setResolution(chosen, currentShutterAngle)
                 dialog.dismiss()
@@ -712,7 +1131,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 val chosen = angles[which]
                 currentShutterAngle = chosen
                 currentShutterYi = chosen.toYiShutter(currentPreset.fps, isPal)
-                btnShutter.text = if (chosen == ShutterAngle.AUTO) "SHUTTER\nAUTO" else "${chosen.actualAngleLabel(currentPreset.fps, isPal)}\n$currentShutterYi"
+                syncAllUi()
                 yiClient.setSetting("video_shutter", currentShutterYi)
                 dialog.dismiss()
             }
@@ -727,7 +1146,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val chosen = angles[(idx + 1) % angles.size]
         currentShutterAngle = chosen
         currentShutterYi = chosen.toYiShutter(currentPreset.fps, isPal)
-        btnShutter.text = if (chosen == ShutterAngle.AUTO) "SHUTTER\nAUTO" else "${chosen.actualAngleLabel(currentPreset.fps, isPal)}\n$currentShutterYi"
+        syncAllUi()
         yiClient.setSetting("video_shutter", currentShutterYi)
     }
 
@@ -736,7 +1155,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val next = (idx + delta).coerceIn(0, YI_ISO_OPTIONS.lastIndex)
         if (next != idx) {
             currentIso = YI_ISO_OPTIONS[next]
-            btnIso.text = "ISO\n${currentIso.uppercase()}"
+            syncAllUi()
             yiClient.setSetting("iq_video_iso", currentIso)
         }
     }
@@ -746,9 +1165,30 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val next = (idx + delta).coerceIn(0, YI_EV_OPTIONS.lastIndex)
         if (next != idx) {
             currentEv = YI_EV_OPTIONS[next]
-            btnEv.text = "EV\n$currentEv"
+            syncAllUi()
             yiClient.setSetting("iq_video_ev", currentEv)
         }
+    }
+
+    private fun cycleIso() {
+        val idx = YI_ISO_OPTIONS.indexOf(currentIso)
+        currentIso = YI_ISO_OPTIONS[(idx + 1) % YI_ISO_OPTIONS.size]
+        syncAllUi()
+        yiClient.setSetting("iq_video_iso", currentIso)
+    }
+
+    private fun cycleWb() {
+        val idx = YI_WB_OPTIONS.indexOf(currentWb)
+        currentWb = YI_WB_OPTIONS[(idx + 1) % YI_WB_OPTIONS.size]
+        syncAllUi()
+        yiClient.setSetting("iq_video_wb", currentWb)
+    }
+
+    private fun cycleEv() {
+        val idx = YI_EV_OPTIONS.indexOf(currentEv)
+        currentEv = YI_EV_OPTIONS[(idx + 1) % YI_EV_OPTIONS.size]
+        syncAllUi()
+        yiClient.setSetting("iq_video_ev", currentEv)
     }
 
     private fun executeAction(action: CineAction) {
@@ -757,10 +1197,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         when (action) {
             CineAction.REC_TOGGLE -> btnRecord.performClick()
             CineAction.LUT_TOGGLE -> btnLook.performClick()
-            CineAction.FC_TOGGLE -> btnFalseColor.performClick()
-            CineAction.MASK_NEXT -> btnCrop.performClick()
+            CineAction.FC_TOGGLE -> setFalseColorEnabled(!falseColorEnabled)
+            CineAction.MASK_NEXT -> applyFrameMask(cropOverlay.frameMask.next())
             CineAction.DESQUEEZE_TOGGLE -> btnDesqueeze.performClick()
-            CineAction.FEED_TOGGLE -> btnPreview.performClick()
+            CineAction.FEED_TOGGLE -> setPreviewEnabled(!previewEnabled)
             CineAction.SHUTTER_NEXT -> cycleShutter()
             CineAction.ISO_UP -> stepIso(+1)
             CineAction.ISO_DOWN -> stepIso(-1)
@@ -779,9 +1219,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         AlertDialog.Builder(this)
             .setTitle("Joy-Con / Controller Mapping")
-            .setItems(items) { _, which ->
-                showLearnInputDialog(actions[which])
-            }
+            .setItems(items) { _, which -> showLearnInputDialog(actions[which]) }
             .setNeutralButton("Reset All") { _, _ ->
                 controllerMapper.clearAll()
                 Toast.makeText(this, "Cleared all controller mappings", Toast.LENGTH_SHORT).show()
@@ -830,7 +1268,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 learningDialog = null
             }
         }
-
         dialog.setOnKeyListener { _, _, event ->
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 val id = controllerMapper.extractKeyInput(event)
@@ -841,8 +1278,6 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             }
             false
         }
-
-        // Capture analog stick / D-pad hat directly via dialog Window.Callback so focus never misses it!
         dialog.setOnShowListener {
             val win = dialog.window ?: return@setOnShowListener
             val origCb = win.callback
@@ -899,32 +1334,22 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         return if (handled) true else super.onGenericMotionEvent(event)
     }
 
-    private fun cycleIso() {
-        val idx = YI_ISO_OPTIONS.indexOf(currentIso)
-        currentIso = YI_ISO_OPTIONS[(idx + 1) % YI_ISO_OPTIONS.size]
-        btnIso.text = "ISO\n${currentIso.uppercase()}"
-        yiClient.setSetting("iq_video_iso", currentIso)
-    }
-
-    private fun cycleWb() {
-        val idx = YI_WB_OPTIONS.indexOf(currentWb)
-        currentWb = YI_WB_OPTIONS[(idx + 1) % YI_WB_OPTIONS.size]
-        btnWb.text = "WB\n${currentWb.uppercase()}"
-        yiClient.setSetting("iq_video_wb", currentWb)
-    }
-
-    private fun cycleEv() {
-        val idx = YI_EV_OPTIONS.indexOf(currentEv)
-        currentEv = YI_EV_OPTIONS[(idx + 1) % YI_EV_OPTIONS.size]
-        btnEv.text = "EV\n$currentEv"
-        yiClient.setSetting("iq_video_ev", currentEv)
-    }
+    // ==================== YiCameraClient.Listener ====================
 
     override fun onConnectionChanged(connected: Boolean, statusText: String) {
         runOnUiThread {
             logDebug("CONN: $statusText")
             this.statusText.text = statusText
-            this.statusText.setTextColor(if (connected) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5"))
+            pStatusFooter.text = statusText
+            val col = if (connected) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+            this.statusText.setTextColor(col)
+            pBtnConn.setTextColor(col)
+            btnReconnect.setTextColor(col)
+            syncSettingsUi()
+            mainHandler.removeCallbacks(autoReconnectRunnable)
+            if (!connected && autoReconnect) {
+                mainHandler.postDelayed(autoReconnectRunnable, 5000)
+            }
         }
     }
 
@@ -933,14 +1358,17 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             logDebug("CAM: streaming_stop")
             stopRtspPlayer()
             statusText.text = "Switching stream..."
+            pStatusFooter.text = "Switching stream..."
         }
     }
 
     override fun onRtspReady() {
         runOnUiThread {
             logDebug("CAM: rtsp_ready (rec=$isRecording)")
-            mainHandler.removeCallbacks(startRtspRunnable)
-            mainHandler.postDelayed(startRtspRunnable, 500)
+            if (previewEnabled) {
+                mainHandler.removeCallbacks(startRtspRunnable)
+                mainHandler.postDelayed(startRtspRunnable, 500)
+            }
         }
     }
 
@@ -948,32 +1376,54 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         runOnUiThread {
             isRecording = recording
             cropOverlay.isRecording = recording
-            val recAlpha = if (recording) 0.38f else 1.0f
-            btnIso.alpha = recAlpha
-            btnWb.alpha = recAlpha
-            btnEv.alpha = recAlpha
-            btnShutter.alpha = recAlpha
-            btnController.alpha = recAlpha
+            // WB & EV locked during recording; SHUTTER & ISO stay UNLOCKED!
+            val lockAlpha = if (recording) 0.40f else 1.0f
+            btnWb.alpha = lockAlpha
+            btnEv.alpha = lockAlpha
+            pCardWb.alpha = lockAlpha
+            pCardEv.alpha = lockAlpha
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
                 recSeconds = 0
                 if (wavRecEnabled) wavRecorder.start { msg -> runOnUiThread { logDebug(msg) } }
                 btnRecord.setBackgroundResource(R.drawable.bg_rec_active)
                 btnRecord.text = ""
+                pBtnRecord.setBackgroundResource(R.drawable.bg_rec_active)
+                pBtnRecord.text = ""
+                pRecCaption.text = "RECORDING • TAP TO STOP"
+                pRecCaption.setTextColor(Color.parseColor("#EF4444"))
                 recTimerBanner.text = "● REC 00:00"
                 recTimerBanner.visibility = View.VISIBLE
-                remoteTimecodeText.text = "00:00:00"
+                pTimecodeText.text = "00:00:00:00"
+                pPreviewTimecode.text = "00:00:00:00"
+                remoteTimecodeText.text = "00:00:00:00"
+                val red = Color.parseColor("#EF4444")
+                pStateBadge.text = "REC"
+                pStateBadge.setTextColor(red)
+                pPreviewBadge.text = "REC"
+                pPreviewBadge.setTextColor(red)
                 remoteStateBadge.text = "REC"
-                remoteStateBadge.setTextColor(Color.parseColor("#EF4444"))
+                remoteStateBadge.setTextColor(red)
                 mainHandler.postDelayed(recTimerRunnable, 1000)
             } else {
                 wavRecorder.stop()
                 btnRecord.setBackgroundResource(R.drawable.bg_rec_idle)
                 btnRecord.text = "REC"
+                pBtnRecord.setBackgroundResource(R.drawable.bg_rec_idle)
+                pBtnRecord.text = "REC"
+                pRecCaption.text = "TAP TO RECORD"
+                pRecCaption.setTextColor(Color.parseColor("#6B7280"))
                 recTimerBanner.visibility = View.GONE
-                remoteTimecodeText.text = "00:00:00"
+                pTimecodeText.text = "00:00:00:00"
+                pPreviewTimecode.text = "00:00:00:00"
+                remoteTimecodeText.text = "00:00:00:00"
+                val gray = Color.parseColor("#9CA3AF")
+                pStateBadge.text = "STBY"
+                pStateBadge.setTextColor(gray)
+                pPreviewBadge.text = "STBY"
+                pPreviewBadge.setTextColor(gray)
                 remoteStateBadge.text = "STBY"
-                remoteStateBadge.setTextColor(Color.parseColor("#9CA3AF"))
+                remoteStateBadge.setTextColor(gray)
             }
         }
     }
@@ -983,32 +1433,29 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             val match = CINEYI_PRESETS.find { it.yiValue == yiValue }
             if (match != null) {
                 currentPreset = match
-                btnResolution.text = match.label
-                remoteResChip.text = match.label
-            } else {
-                btnResolution.text = yiValue
-                remoteResChip.text = yiValue
             }
+            syncAllUi()
         }
     }
 
     override fun onColorProfileUpdated(isHlg: Boolean) {
         runOnUiThread {
             isHlgProfile = isHlg
-            updateColorProfileUi()
+            syncAllUi()
         }
     }
 
     override fun onMicLevelUpdated(micLevel: String) {
         runOnUiThread {
             currentMicLevel = micLevel
-            updateMicUi()
+            syncAllUi()
         }
     }
 
     override fun onFirmwareUpdated(swVersion: String, supported: Boolean) {
         runOnUiThread {
             logDebug("FW: $swVersion (supported=$supported)")
+            syncSettingsUi()
             if (!supported) {
                 Toast.makeText(this, "⚠ Unsupported FW: $swVersion (needs Z18V13L_1.4.14)", Toast.LENGTH_LONG).show()
             }
@@ -1021,10 +1468,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             currentIso = iso
             currentWb = wb
             currentEv = ev
-            btnShutter.text = if (shutter == "auto") "SHUTTER\nAUTO" else "SHUTTER\n$shutter"
-            btnIso.text = "ISO\n${iso.uppercase()}"
-            btnWb.text = "WB\n${wb.uppercase()}"
-            btnEv.text = "EV\n$ev"
+            syncAllUi()
         }
     }
 
@@ -1042,10 +1486,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             ev = currentEv
         )
         val wavName = if (wavRecEnabled) wavRecorder.renameLastToClip(rec.clipName, rec.suggestedName) else null
+        yiClient.requestStorageSpace()
         runOnUiThread {
-            val count = clipLogger.countExisting()
-            clipCountText.text = "CLIPS\n$count"
-            remoteClipsChip.text = "CLIPS: $count"
+            syncAllUi()
             val extra = if (wavName != null) " + $wavName" else ""
             logDebug("LOGGED: ${rec.clipName} -> ${rec.suggestedName}$extra")
             Toast.makeText(this, "Saved: ${rec.clipName}$extra", Toast.LENGTH_SHORT).show()
@@ -1054,7 +1497,29 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     override fun onBatteryUpdated(percent: Int) {
         runOnUiThread {
-            batteryText.text = "BAT $percent%"
+            val txt = "BAT $percent%"
+            batteryText.text = txt
+            pBatteryText.text = txt
+            val low = percent <= 12
+            val col = if (low) Color.parseColor("#EF4444") else Color.parseColor("#E5E7EB")
+            batteryText.setTextColor(if (low) col else Color.parseColor("#FDE68A"))
+            pBatteryText.setTextColor(col)
+            if (low && !warnedLowBattery) {
+                warnedLowBattery = true
+                Toast.makeText(this, "⚠ Yi 4K+ battery low ($percent%) — stop & swap soon!", Toast.LENGTH_LONG).show()
+            } else if (percent > 15) {
+                warnedLowBattery = false
+            }
+        }
+    }
+
+    override fun onStorageUpdated(usedKb: Long, totalKb: Long) {
+        runOnUiThread {
+            val usedGb = usedKb / (1024.0 * 1024.0)
+            val totalGb = totalKb / (1024.0 * 1024.0)
+            val pct = if (totalKb > 0L) ((usedKb * 100L) / totalKb).toInt().coerceIn(0, 100) else 0
+            valSettingsStorage.text = String.format(Locale.US, "%.1f / %.0f GB", usedGb, totalGb)
+            progressSettingsStorage.progress = pct
         }
     }
 
@@ -1062,11 +1527,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         runOnUiThread {
             logDebug(message)
             statusText.text = message
+            pStatusFooter.text = message
         }
     }
 
     private fun hideSystemUI() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.insetsController?.let { ctrl ->
                 ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1078,6 +1544,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                     or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 )
+        }
+    }
+
+    private fun showSystemUI() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         }
     }
 
@@ -1095,6 +1570,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         super.onDestroy()
         mainHandler.removeCallbacks(recTimerRunnable)
         mainHandler.removeCallbacks(startRtspRunnable)
+        mainHandler.removeCallbacks(autoReconnectRunnable)
         wifiNetworkCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}

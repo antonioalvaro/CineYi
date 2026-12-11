@@ -2,479 +2,1081 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#0D0D0D">
 
-    <!-- FULL-BLEED OPENGL MONITOR + FRAMING / RETICLE / FALSE COLOR LEGEND OVERLAY -->
-    <com.cineyi.monitor.GlVideoMonitorView
-        android:id="@+id/glMonitorView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <com.cineyi.monitor.CropOverlayView
-        android:id="@+id/cropOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <!-- REMOTE-ONLY DASHBOARD (shown when FEED is OFF) -->
+    <!-- ================================================================ -->
+    <!-- PORTRAIT REMOTE & VERTICAL PREVIEW ENVIRONMENT                   -->
+    <!-- ================================================================ -->
     <LinearLayout
-        android:id="@+id/remoteDashboard"
-        android:layout_width="340dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_remote_card"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingHorizontal="24dp"
-        android:paddingVertical="20dp"
-        android:visibility="gone">
+        android:id="@+id/portraitRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0D0D0D"
+        android:orientation="vertical">
 
+        <!-- TOP HEADER: [∞] YI CINE   |   WI-FI • CONN • BAT --%   | [⚙] -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="52dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
+
+            <ImageView
+                android:id="@+id/pBtnLogo"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:contentDescription="CineYi Mod Manager"
+                android:src="@drawable/ic_cineyi_logo" />
 
             <TextView
-                android:id="@+id/remoteTimecodeText"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="monospace"
-                android:text="00:00:00"
-                android:textColor="#FFFFFF"
-                android:textSize="34sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/remoteStateBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_btn"
+                android:layout_marginStart="8dp"
                 android:fontFamily="monospace"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="4dp"
-                android:text="STBY"
+                android:letterSpacing="0.12"
+                android:text="YI CINE"
                 android:textColor="#9CA3AF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
-        </LinearLayout>
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="REMOTE MODE • PREVIEW OFF"
-            android:textColor="#6B7280"
-            android:textSize="11sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <TextView
-                android:id="@+id/remoteResChip"
+                android:id="@+id/pBtnWifi"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingHorizontal="5dp"
+                android:text="WI-FI"
+                android:textColor="#93C5FD"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_pill_btn"
+                android:text="•"
+                android:textColor="#4B5563"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pBtnConn"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
                 android:fontFamily="monospace"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:text="2.7K 4:3 24p"
+                android:gravity="center"
+                android:paddingHorizontal="5dp"
+                android:text="CONN"
+                android:textColor="#FCA5A5"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="•"
+                android:textColor="#4B5563"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/pBatteryText"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingHorizontal="5dp"
+                android:text="BAT --%"
                 android:textColor="#E5E7EB"
                 android:textSize="11sp" />
 
+            <ImageView
+                android:id="@+id/pBtnSettings"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_card_btn"
+                android:contentDescription="Settings"
+                android:padding="7dp"
+                android:src="@drawable/ic_settings" />
+        </LinearLayout>
+
+        <!-- HERO AREA 1: REMOTE TIMECODE CARD (when FEED OFF) -->
+        <LinearLayout
+            android:id="@+id/pRemoteHeroCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_card_dark"
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingVertical="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pTimecodeText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="monospace"
+                    android:text="00:00:00:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pStateBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="STBY"
+                    android:textColor="#9CA3AF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <TextView
-                android:id="@+id/remoteClipsChip"
+                android:id="@+id/pModeSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:text="REMOTE MODE • PREVIEW OFF"
+                android:textColor="#6B7280"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pResChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingHorizontal="11dp"
+                    android:paddingVertical="5dp"
+                    android:text="2.7K 4:3 24p"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/pProfileChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:text="LOG"
+                    android:textColor="#FDE68A"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pClipsChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:text="CLIPS: 0"
+                    android:textColor="#9CA3AF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- HERO AREA 2: LIVE 4:3 VIEWFINDER BOX (when FEED ON in Portrait) -->
+        <FrameLayout
+            android:id="@+id/pPreviewBox"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#000000"
+            android:visibility="gone">
+
+            <!-- Video surface host for Portrait mode -->
+            <FrameLayout
+                android:id="@+id/portraitVideoSlot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <FrameLayout
+                    android:id="@+id/videoStage"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <com.cineyi.monitor.GlVideoMonitorView
+                        android:id="@+id/glMonitorView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+
+                    <com.cineyi.monitor.CropOverlayView
+                        android:id="@+id/cropOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <!-- Top-left floating timecode & status over preview -->
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_btn"
+                android:layout_gravity="top|start"
+                android:layout_marginStart="14dp"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/pPreviewTimecode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:shadowColor="#CC000000"
+                        android:shadowRadius="4"
+                        android:text="00:00:00:00"
+                        android:textColor="#FFFFFF"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/pPreviewBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_chip_dark"
+                        android:fontFamily="monospace"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:text="STBY"
+                        android:textColor="#9CA3AF"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/pPreviewSpecs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="monospace"
+                    android:shadowColor="#CC000000"
+                    android:shadowRadius="4"
+                    android:text="REMOTE MODE • PREVIEW ON"
+                    android:textColor="#D1D5DB"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <!-- Top-right expand to Landscape Monitor button -->
+            <ImageView
+                android:id="@+id/pBtnExpandLandscape"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/bg_chip_dark"
+                android:contentDescription="Fullscreen Landscape Monitor"
+                android:padding="7dp"
+                android:src="@drawable/ic_expand" />
+
+            <!-- Bottom-left preset & clips chips over preview -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="14dp"
+                android:layout_marginBottom="12dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pPreviewResChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="2.7K 4:3 24p"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/pPreviewClipsChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_dark"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="CLIPS: 0"
+                    android:textColor="#D1D5DB"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- CONTROLS DECK (CAMERA + EXPOSURE + REC) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="10dp">
+
+            <!-- SECTION: CAMERA -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:layout_marginBottom="8dp"
                 android:fontFamily="monospace"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:text="CLIPS: 0"
-                android:textColor="#6EE7B7"
+                android:letterSpacing="0.14"
+                android:text="CAMERA"
+                android:textColor="#6B7280"
                 android:textSize="11sp" />
+
+            <!-- Row 1: FEED | LUT -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pBtnFeed"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="FEED: OFF"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pBtnLut"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="LUT: 709"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Row 2: MASK | 1.33X -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pBtnMask"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="MASK: 16:9"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pBtnDesqueeze"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="1.33X: OFF"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Row 3: Quick Tools (FC | WAV | MIC) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pBtnFc"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="FC: OFF"
+                    android:textColor="#9CA3AF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pBtnWav"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="WAV: OFF"
+                    android:textColor="#9CA3AF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pBtnMic"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="MIC: HI"
+                    android:textColor="#E5E7EB"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- SECTION: EXPOSURE -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="8dp"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.14"
+                android:text="EXPOSURE"
+                android:textColor="#6B7280"
+                android:textSize="11sp" />
+
+            <!-- Exposure Row 1: SHUTTER | ISO -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/pCardShutter"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_dark"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="SHUTTER"
+                        android:textColor="#6B7280"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/pValShutter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="AUTO"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pCardIso"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_dark"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="ISO"
+                        android:textColor="#6B7280"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/pValIso"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="AUTO"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Exposure Row 2: WB | EV -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/pCardWb"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_dark"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="WB"
+                        android:textColor="#6B7280"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/pValWb"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="AUTO"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/pCardEv"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_dark"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="EV"
+                        android:textColor="#6B7280"
+                        android:textSize="10sp" />
+
+                    <TextView
+                        android:id="@+id/pValEv"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- BOTTOM REC TRANSPORT -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/pBtnRecord"
+                    android:layout_width="82dp"
+                    android:layout_height="82dp"
+                    android:background="@drawable/bg_rec_idle"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="REC"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pRecCaption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.14"
+                    android:text="TAP TO RECORD"
+                    android:textColor="#6B7280"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/pStatusFooter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:text="Connecting..."
+                    android:textColor="#4B5563"
+                    android:textSize="10sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- TOP FLOATING PILL BAR: Logo | Resolution | WI-FI | CONN | BAT | LOG -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="38dp"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_top_pill"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp">
+    <!-- ================================================================ -->
+    <!-- LANDSCAPE FULLSCREEN MONITOR MODE                                -->
+    <!-- ================================================================ -->
+    <FrameLayout
+        android:id="@+id/landscapeRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/btnLogo"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:contentDescription="CineYi Mod Manager"
-            android:src="@drawable/ic_cineyi_logo" />
+        <!-- Full-bleed video surface host for Landscape mode -->
+        <FrameLayout
+            android:id="@+id/landscapeVideoSlot"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
 
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
+        <!-- Landscape Remote-Only Card (if FEED OFF while in Landscape) -->
+        <LinearLayout
+            android:id="@+id/remoteDashboard"
+            android:layout_width="340dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_remote_card"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="20dp"
+            android:visibility="gone">
 
-        <TextView
-            android:id="@+id/btnResolution"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/remoteTimecodeText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="monospace"
+                    android:text="00:00:00:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="30sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/remoteStateBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_btn"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="4dp"
+                    android:text="STBY"
+                    android:textColor="#9CA3AF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="REMOTE MODE • PREVIEW OFF"
+                android:textColor="#6B7280"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/remoteResChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_pill_btn"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="2.7K 4:3 24p"
+                    android:textColor="#E5E7EB"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/remoteClipsChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_pill_btn"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="CLIPS: 0"
+                    android:textColor="#6EE7B7"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- TOP FLOATING PILL BAR: Logo | Res | Profile | WI-FI | CONN | BAT | ⚙ -->
+        <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="2.7K 4:3 24p"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnColorProfile"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="LOG"
-            android:textColor="#FDE68A"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="8dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnMic"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="MIC HI"
-            android:textColor="#E5E7EB"
-            android:textSize="11sp" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnWifi"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="WI-FI"
-            android:textColor="#93C5FD"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnReconnect"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="CONN"
-            android:textColor="#6EE7B7"
-            android:textSize="12sp" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/batteryText"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:text="BAT --%"
-            android:textColor="#FDE68A"
-            android:textSize="11sp" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnController"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="PAD"
-            android:textColor="#C4B5FD"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="16dp"
-            android:layout_marginHorizontal="10dp"
-            android:background="#33FFFFFF" />
-
-        <TextView
-            android:id="@+id/btnLog"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:paddingHorizontal="4dp"
-            android:text="LOG"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- TOP-CENTER BOLD RECORDING TIMER PILL -->
-    <TextView
-        android:id="@+id/recTimerBanner"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="54dp"
-        android:background="#DC2626"
-        android:fontFamily="monospace"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="3dp"
-        android:text="● REC 00:00"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <!-- LEFT FLOATING PILL COLUMN: MASK | 1.33X | LUT | FC | FEED | CLIPS -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="start|center_vertical"
-        android:layout_marginStart="12dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/btnCrop"
-            android:layout_width="78dp"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="16:9\nZOOM"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/btnDesqueeze"
-            android:layout_width="78dp"
-            android:layout_height="40dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="1.33X"
-            android:textColor="#D1D5DB"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnLook"
-            android:layout_width="78dp"
-            android:layout_height="44dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_pill_btn_active"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="LUT\n709"
-            android:textColor="#FDE68A"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/btnFalseColor"
-            android:layout_width="78dp"
-            android:layout_height="40dp"
-            android:layout_marginTop="7dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="FC OFF"
-            android:textColor="#D1D5DB"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnPreview"
-            android:layout_width="78dp"
-            android:layout_height="40dp"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="FEED\nON"
-            android:textColor="#6EE7B7"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/btnWav"
-            android:layout_width="78dp"
             android:layout_height="38dp"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="WAV OFF"
-            android:textColor="#9CA3AF"
-            android:textSize="10sp" />
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_top_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
 
+            <ImageView
+                android:id="@+id/btnLogo"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:contentDescription="CineYi Mod Manager"
+                android:src="@drawable/ic_cineyi_logo" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/btnResolution"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:text="2.7K 4:3 24p"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/btnColorProfile"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:text="LOG"
+                android:textColor="#FDE68A"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/btnWifi"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:text="WI-FI"
+                android:textColor="#93C5FD"
+                android:textSize="12sp" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/btnReconnect"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:text="CONN"
+                android:textColor="#6EE7B7"
+                android:textSize="12sp" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/batteryText"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="BAT --%"
+                android:textColor="#FDE68A"
+                android:textSize="11sp" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="10dp" android:background="#33FFFFFF" />
+
+            <ImageView
+                android:id="@+id/btnLandscapeSettings"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="Settings"
+                android:padding="2dp"
+                android:src="@drawable/ic_settings" />
+        </LinearLayout>
+
+        <!-- TOP-CENTER BOLD RECORDING TIMER PILL -->
         <TextView
-            android:id="@+id/clipCountText"
-            android:layout_width="78dp"
-            android:layout_height="36dp"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="monospace"
-            android:gravity="center"
-            android:text="CLIPS\n0"
-            android:textColor="#9CA3AF"
-            android:textSize="9sp" />
-    </LinearLayout>
-
-    <!-- RIGHT FLOATING PILL COLUMN: SHUTTER | ISO | (REC) | WB | EV -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="12dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/btnShutter"
-            android:layout_width="82dp"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="SHUTTER\nAUTO"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/btnIso"
-            android:layout_width="82dp"
-            android:layout_height="44dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="ISO\nAUTO"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp" />
-
-        <!-- Iconic Circular REC Button -->
-        <TextView
-            android:id="@+id/btnRecord"
-            android:layout_width="74dp"
-            android:layout_height="74dp"
-            android:layout_marginVertical="12dp"
-            android:background="@drawable/bg_rec_idle"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="REC"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnWb"
-            android:layout_width="82dp"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="WB\nAUTO"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/btnEv"
-            android:layout_width="82dp"
-            android:layout_height="44dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_pill_btn"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:text="EV\n0"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <!-- BOTTOM MINIMAL STATUS & LIVE STREAM TELEMETRY -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="8dp"
-        android:background="#80000000"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="3dp">
-
-        <TextView
-            android:id="@+id/statusText"
+            android:id="@+id/recTimerBanner"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="54dp"
+            android:background="#DC2626"
             android:fontFamily="monospace"
-            android:text="Connecting..."
-            android:textColor="#D1D5DB"
-            android:textSize="10sp" />
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="3dp"
+            android:text="● REC 00:00"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
-        <TextView
+        <!-- LEFT FLOATING PILL COLUMN -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="  •  "
-            android:textColor="#6B7280"
-            android:textSize="10sp" />
+            android:layout_gravity="start|center_vertical"
+            android:layout_marginStart="12dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/streamSpecsText"
+            <TextView
+                android:id="@+id/btnCrop"
+                android:layout_width="78dp"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="16:9\nZOOM"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/btnDesqueeze"
+                android:layout_width="78dp"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="1.33X"
+                android:textColor="#D1D5DB"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnLook"
+                android:layout_width="78dp"
+                android:layout_height="42dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn_active"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="LUT\n709"
+                android:textColor="#FDE68A"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/btnFalseColor"
+                android:layout_width="78dp"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="FC OFF"
+                android:textColor="#D1D5DB"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnPreview"
+                android:layout_width="78dp"
+                android:layout_height="38dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="FEED\nOFF"
+                android:textColor="#FCA5A5"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/clipCountText"
+                android:layout_width="78dp"
+                android:layout_height="36dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="CLIPS\n0"
+                android:textColor="#9CA3AF"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <!-- RIGHT FLOATING PILL COLUMN -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="STREAM: --"
-            android:textColor="#9CA3AF"
-            android:textSize="10sp" />
-    </LinearLayout>
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="12dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/btnShutter"
+                android:layout_width="82dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="SHUTTER\nAUTO"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/btnIso"
+                android:layout_width="82dp"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="ISO\nAUTO"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/btnRecord"
+                android:layout_width="74dp"
+                android:layout_height="74dp"
+                android:layout_marginVertical="12dp"
+                android:background="@drawable/bg_rec_idle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="REC"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnWb"
+                android:layout_width="82dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="WB\nAUTO"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/btnEv"
+                android:layout_width="82dp"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="EV\n0"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- BOTTOM MINIMAL STATUS & LIVE STREAM TELEMETRY -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="8dp"
+            android:background="#80000000"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="3dp">
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="Connecting..."
+                android:textColor="#D1D5DB"
+                android:textSize="10sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="  •  "
+                android:textColor="#6B7280"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/streamSpecsText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="REMOTE MODE • PREVIEW OFF"
+                android:textColor="#9CA3AF"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- ================================================================ -->
+    <!-- FULL-SCREEN SETTINGS OVERLAY (opened from ⚙ in Portrait/Landscape)-->
+    <!-- ================================================================ -->
+    <include layout="@layout/view_settings" />
 
 </FrameLayout>
