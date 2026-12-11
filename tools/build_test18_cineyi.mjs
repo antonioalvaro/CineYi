@@ -458,7 +458,9 @@ lines.push("t app test record enctype 0 1");
 
 const outPath = "/config/workspace/yi4kplus-mod/scripts/test18_cineyi_hlg_4k.ash";
 const betaPath = "/config/workspace/yi4kplus-mod/scripts/cineyi_beta.ash";
+const assetBetaPath = "/config/workspace/yi4kplus-mod/android/app/src/main/assets/cineyi_beta.ash";
 const content = lines.join("\n") + "\n";
 fs.writeFileSync(outPath, content, "utf8");
 fs.writeFileSync(betaPath, content, "utf8");
+fs.writeFileSync(assetBetaPath, content, "utf8");
 console.log(`Wrote ${outPath} & ${betaPath} (${lines.length} commands)`);

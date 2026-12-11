@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 data class CachedModChannel(
     val version: String,
@@ -24,12 +27,29 @@ data class CachedModChannel(
  */
 class AshUpdater(private val context: Context) {
 
-    private val cacheDir = File(context.filesDir, "ash_cache").apply { mkdirs() }
+    private val cacheDir = File(context.filesDir, "ash_cache").apply {
+        mkdirs()
+        seedFromBundledAssets(this)
+    }
     private val manifestFile = File(cacheDir, "manifest.json")
     private val stableFile = File(cacheDir, "cineyi_stable.ash")
     private val betaFile = File(cacheDir, "cineyi_beta.ash")
 
     private val baseRawUrl = "https://raw.githubusercontent.com/antonioalvaro/CineYi/main/scripts/"
+
+    /** Copies bundled Stable & Beta .ash files from APK assets if not already cached (works 100% offline!). */
+    private fun seedFromBundledAssets(dir: File) {
+        for (name in listOf("manifest.json", "cineyi_stable.ash", "cineyi_beta.ash")) {
+            val dst = File(dir, name)
+            if (!dst.exists() || dst.length() < 20) {
+                try {
+                    context.assets.open(name).use { inp ->
+                        dst.writeBytes(inp.readBytes())
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
 
     fun getStable(): CachedModChannel {
         val (ver, sum) = readManifestChannel("stable", "Stable (not fetched yet)", "")
@@ -52,13 +72,8 @@ class AshUpdater(private val context: Context) {
         }
     }
 
-    /**
-     * Finds an internet-capable network (mobile data or home Wi-Fi) so downloading
-     * from GitHub works even while the process is bound to the Yi 4K+ Wi-Fi AP!
-     */
-    private fun findInternetNetwork(): Network? {
+    private fun findValidatedInternetNetwork(cm: ConnectivityManager): Network? {
         return try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             @Suppress("DEPRECATION")
             cm.allNetworks.firstOrNull { net ->
                 val caps = cm.getNetworkCapabilities(net)
@@ -71,15 +86,51 @@ class AshUpdater(private val context: Context) {
         }
     }
 
+    /**
+     * If currently on the offline Yi 4K+ AP, temporarily requests a cellular internet
+     * network so GitHub downloads work without disconnecting from the camera!
+     */
+    private fun acquireCellularNetwork(cm: ConnectivityManager): Pair<Network?, ConnectivityManager.NetworkCallback?> {
+        var found: Network? = null
+        val latch = CountDownLatch(1)
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                found = network
+                latch.countDown()
+            }
+            override fun onUnavailable() {
+                latch.countDown()
+            }
+        }
+        return try {
+            cm.requestNetwork(req, cb)
+            latch.await(5, TimeUnit.SECONDS)
+            if (found != null) found to cb else {
+                try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {}
+                null to null
+            }
+        } catch (_: Exception) {
+            try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {}
+            null to null
+        }
+    }
+
     private fun downloadText(urlStr: String, net: Network?): String {
         val url = URL(urlStr)
         val conn = (if (net != null) net.openConnection(url) else url.openConnection()) as HttpURLConnection
-        conn.connectTimeout = 8000
-        conn.readTimeout = 10000
+        conn.instanceFollowRedirects = true
+        conn.connectTimeout = 10000
+        conn.readTimeout = 12000
+        conn.setRequestProperty("User-Agent", "CineYi-Android")
         conn.setRequestProperty("Cache-Control", "no-cache")
         try {
-            if (conn.responseCode != 200) {
-                throw RuntimeException("HTTP ${conn.responseCode} for $urlStr")
+            val code = conn.responseCode
+            if (code != 200) {
+                throw RuntimeException("HTTP $code")
             }
             return conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
         } finally {
@@ -89,8 +140,20 @@ class AshUpdater(private val context: Context) {
 
     fun fetchFromGitHub(onDone: (Boolean, String) -> Unit) {
         Thread({
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            var tempCb: ConnectivityManager.NetworkCallback? = null
             try {
-                val net = findInternetNetwork()
+                var net = findValidatedInternetNetwork(cm)
+                if (net == null) {
+                    val (cellNet, cb) = acquireCellularNetwork(cm)
+                    net = cellNet
+                    tempCb = cb
+                }
+                if (net == null) {
+                    onDone(false, "No internet network found — connect to home Wi-Fi or turn on mobile data")
+                    return@Thread
+                }
+
                 val manifestText = downloadText("${baseRawUrl}manifest.json", net)
                 val manifest = JSONObject(manifestText)
                 val stableName = manifest.getJSONObject("stable").getString("file")
@@ -111,7 +174,11 @@ class AshUpdater(private val context: Context) {
                 val bVer = manifest.getJSONObject("beta").optString("version", "Beta")
                 onDone(true, "Downloaded $sVer & $bVer from GitHub!")
             } catch (e: Exception) {
-                onDone(false, "Fetch failed: ${e.message ?: "connect to internet/mobile data"}")
+                onDone(false, "Fetch failed (${e.javaClass.simpleName}): ${e.message}")
+            } finally {
+                tempCb?.let {
+                    try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {}
+                }
             }
         }, "CineYi-AshFetch").start()
     }
