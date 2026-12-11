@@ -340,11 +340,11 @@ lines.push("writel 0x002102bc 0xe3833001");
 lines.push("writel 0x00ac2cfc 0x07f00aa0");
 lines.push("writel 0x00acb594 0x07f00aa0");
 
-// HD Standby Live Viewfinder (ResID 73 4:3 640x480 -> 1280x960, ResID 71 16:9 864x480 -> 1280x720)
-lines.push("writel 0x00ac31c4 0x03c00500"); // NTSC 4:3 24p VF -> 1280x960
-lines.push("writel 0x00acba5c 0x03c00500"); // PAL  4:3 24p VF -> 1280x960
-lines.push("writel 0x00ac3194 0x02d00500"); // NTSC 16:9 24p VF -> 1280x720
-lines.push("writel 0x00acba2c 0x02d00500"); // PAL  16:9 24p VF -> 1280x720
+// HD Standby Live Viewfinder: 1080p! (ResID 73 4:3 -> 1440x1080, ResID 71 16:9 -> 1920x1080)
+lines.push("writel 0x00ac31c4 0x043805a0"); // NTSC 4:3 24p VF -> 1440x1080
+lines.push("writel 0x00acba5c 0x043805a0"); // PAL  4:3 24p VF -> 1440x1080
+lines.push("writel 0x00ac3194 0x04380780"); // NTSC 16:9 24p VF -> 1920x1080
+lines.push("writel 0x00acba2c 0x04380780"); // PAL  16:9 24p VF -> 1920x1080
 
 // True 24.000 fps (IMX377 VMAX & video resolution tables)
 lines.push("writel 0x0072b150 0x00001577");
@@ -420,17 +420,17 @@ lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
 
-// Secondary H.264 Wi-Fi Preview: 960x720 (4:3) @ 3.5 Mbps All-I (N=1, IDR=1)
+// Secondary H.264 Wi-Fi Preview: 1440x1088 (4:3 1080p) @ 7.0 Mbps (0x006ad080) All-I (N=1, IDR=1)
 lines.push("writel 0x00aa8874 0x00000001");
 lines.push("writel 0x00aa8890 0x00000001");
-lines.push("writel 0x000488d4 0xe30607e0");
-lines.push("writel 0x000488d8 0xe3400035");
-lines.push("writel 0x0004c590 0xe30607e0");
-lines.push("writel 0x0004c594 0xe3400035");
-lines.push("writel 0x00aa8850 0x003567e0");
-lines.push("writel 0x00143880 0xe3a02d0f");
-lines.push("writel 0x00143884 0xe3a03e2d");
-lines.push("writel 0x00143888 0xeafffe0a");
+lines.push("writel 0x000488d4 0xe30d0080"); // movw r0, #0xd080 (7,000,000)
+lines.push("writel 0x000488d8 0xe340006a"); // movt r0, #0x006a
+lines.push("writel 0x0004c590 0xe30d0080"); // movw r0, #0xd080 (VF_START)
+lines.push("writel 0x0004c594 0xe340006a"); // movt r0, #0x006a
+lines.push("writel 0x00aa8850 0x006ad080"); // 7.0 Mbps immediate
+lines.push("writel 0x00143880 0xe3a02e5a"); // mov r2, #0x5a0 (1440)
+lines.push("writel 0x00143884 0xe3a03e44"); // mov r3, #0x440 (1088, 16-aligned 1080p)
+lines.push("writel 0x00143888 0xeafffe0a"); // b 0x1430b8
 
 // 320 kbps 48 kHz Stereo AAC-LC Audio + Audio EQ Bypass
 lines.push("writel 0x00a972b0 0x0004e200");
