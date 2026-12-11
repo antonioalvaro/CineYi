@@ -14,7 +14,7 @@
         android:background="#0D0D0D"
         android:orientation="vertical">
 
-        <!-- TOP HEADER: [∞] YI CINE   |   WI-FI • CONN • BAT --%   | [⚙] -->
+        <!-- TOP HEADER: Logo YI CINE | WI-FI | CONN | BAT | Settings -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"

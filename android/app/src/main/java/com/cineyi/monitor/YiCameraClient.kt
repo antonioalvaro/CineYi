@@ -274,16 +274,26 @@ class YiCameraClient(
                 pendingUploadRetryRel = true
                 pendingUploadCallback = onStatus
                 // 1. Stop Wi-Fi viewfinder first (Yi rejects put_file while VF is streaming!)
-                onStatus("Stopping VF & opening data port 8787...")
+                onStatus("Registering client IP & opening port 8787...")
                 sendJson(JSONObject().put("msg_id", 260).put("token", token))
-                delay(500)
-                // 2. Ambarella datasvc REQUIRES TCP port 8787 to be connected BEFORE msg_id 1286!
+                delay(400)
+                // 2. Register client IP with Ambarella NetCtrl (msg_id 261 -> populates 0x0201c684!)
+                val localIp = socket?.localAddress?.hostAddress ?: "192.168.42.10"
+                sendJson(
+                    JSONObject()
+                        .put("msg_id", 261)
+                        .put("token", token)
+                        .put("type", "TCP")
+                        .put("param", localIp)
+                )
+                delay(200)
+                // 3. Open TCP port 8787 data socket BEFORE msg_id 1286!
                 closeDataSocket()
                 val ds = Socket()
                 ds.connect(InetSocketAddress(host, 8787), 5000)
                 dataSocket = ds
                 delay(150)
-                // 3. cd to SD root and issue put_file (msg_id 1286)
+                // 4. cd to SD root and issue put_file (msg_id 1286)
                 onStatus("Requesting put_file (${ashBytes.size} bytes)...")
                 sendJson(JSONObject().put("msg_id", 1283).put("token", token).put("param", "/tmp/fuse_d"))
                 delay(150)
