@@ -123,6 +123,8 @@ class YiCameraClient(
     @Volatile private var gotRtspAfterStop: Boolean = false
     @Volatile private var pendingUploadBytes: ByteArray? = null
     @Volatile private var pendingUploadCallback: ((String) -> Unit)? = null
+    @Volatile private var pendingUploadMd5: String = ""
+    @Volatile private var pendingUploadRetryRel: Boolean = false
 
     fun connect() {
         disconnect()
@@ -238,8 +240,15 @@ class YiCameraClient(
                     .digest(ashBytes)
                     .joinToString("") { "%02x".format(it) }
                 pendingUploadBytes = ashBytes
+                pendingUploadMd5 = md5
+                pendingUploadRetryRel = true
                 pendingUploadCallback = onStatus
-                onStatus("Requesting put_file (${ashBytes.size} bytes)...")
+                // Stop Wi-Fi viewfinder first (Yi rejects put_file while VF is streaming!)
+                onStatus("Stopping VF & preparing upload (${ashBytes.size} bytes)...")
+                sendJson(JSONObject().put("msg_id", 260).put("token", token))
+                delay(600)
+                sendJson(JSONObject().put("msg_id", 1283).put("token", token).put("param", "/tmp/fuse_d"))
+                delay(200)
                 sendJson(
                     JSONObject()
                         .put("msg_id", 1286)
@@ -453,6 +462,22 @@ class YiCameraClient(
                                 pendingUploadBytes = null
                                 cb?.invoke("Data port 8787 err: ${e.message}")
                             }
+                        }
+                    } else if (rval == -25 && data != null && pendingUploadRetryRel) {
+                        // Retry with relative filename after cd /tmp/fuse_d
+                        pendingUploadRetryRel = false
+                        cb?.invoke("Retrying put_file with relative path...")
+                        scope.launch {
+                            delay(200)
+                            sendJson(
+                                JSONObject()
+                                    .put("msg_id", 1286)
+                                    .put("token", token)
+                                    .put("param", "autoexec.ash")
+                                    .put("size", data.size)
+                                    .put("md5sum", pendingUploadMd5)
+                                    .put("offset", 0)
+                            )
                         }
                     } else {
                         pendingUploadBytes = null
