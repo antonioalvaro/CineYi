@@ -34,30 +34,45 @@ val CINEYI_PRESETS = listOf(
 
 enum class ShutterAngle(val label: String) {
     AUTO("AUTO"),
-    DEG_360("360°"),
-    DEG_180("180°"),
-    DEG_90("90°"),
-    DEG_45("45°");
+    SLOT_1("SLOW"),
+    SLOT_2("STD"),
+    SLOT_3("FAST"),
+    SLOT_4("CRISP");
 
-    /** Maps cinema shutter angle + current FPS & video standard (NTSC/PAL) to exact Yi 4K+ video_shutter string. */
+    /** Maps to the exact supported Yi 4K+ video_shutter string for NTSC (60Hz) or PAL (50Hz). */
     fun toYiShutter(fps: Int, isPal: Boolean = false): String = when (this) {
         AUTO -> "auto"
-        DEG_360 -> if (isPal) {
-            if (fps <= 25) "1/25s" else "1/50s"
+        SLOT_1 -> if (isPal) { if (fps <= 25) "1/25s" else "1/50s" } else { if (fps <= 30) "1/30s" else "1/60s" }
+        SLOT_2 -> if (isPal) { if (fps <= 25) "1/50s" else "1/100s" } else { if (fps <= 30) "1/60s" else "1/120s" }
+        SLOT_3 -> if (isPal) { if (fps <= 25) "1/100s" else "1/200s" } else { if (fps <= 30) "1/120s" else "1/240s" }
+        SLOT_4 -> if (isPal) "1/200s" else "1/240s"
+    }
+
+    /** True mathematical shutter angle in degrees (360 * fps / denom) for accurate cinema display! */
+    fun actualAngleLabel(fps: Int, isPal: Boolean = false): String {
+        if (this == AUTO) return "AUTO"
+        val yi = toYiShutter(fps, isPal)
+        val denom = yi.removePrefix("1/").removeSuffix("s").toFloatOrNull() ?: return label
+        val deg = (360f * fps) / denom
+        return if (kotlin.math.abs(deg - kotlin.math.round(deg)) < 0.05f) {
+            "${kotlin.math.round(deg).toInt()}°"
         } else {
-            if (fps <= 30) "1/30s" else "1/60s"
+            String.format(java.util.Locale.US, "%.1f°", deg)
         }
-        DEG_180 -> if (isPal) {
-            if (fps <= 25) "1/50s" else "1/100s"
-        } else {
-            if (fps <= 30) "1/60s" else "1/120s"
+    }
+
+    /** Picker display label with exact angle, shutter speed, and 50Hz/60Hz flicker-free badge. */
+    fun pickerLabel(fps: Int, isPal: Boolean = false): String {
+        if (this == AUTO) return "AUTO"
+        val yi = toYiShutter(fps, isPal)
+        val degStr = actualAngleLabel(fps, isPal)
+        val denom = yi.removePrefix("1/").removeSuffix("s").toIntOrNull() ?: 0
+        val flickerTag = when {
+            !isPal && (denom == 60 || denom == 120) -> " • 60Hz NTSC"
+            isPal && (denom == 50 || denom == 100) -> " • 50Hz PAL"
+            else -> ""
         }
-        DEG_90 -> if (isPal) {
-            if (fps <= 25) "1/100s" else "1/200s"
-        } else {
-            if (fps <= 30) "1/120s" else "1/240s"
-        }
-        DEG_45 -> if (isPal) "1/200s" else "1/240s"
+        return "$degStr ($yi$flickerTag)"
     }
 }
 

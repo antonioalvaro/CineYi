@@ -273,18 +273,21 @@ const bCcToCave = bInsn(0x2417f0, CC_CAVE_ADDR, 0xe);
 // --- 5. Per-Resolution GOP Cave @ 0x245dc0 (hooked from 0x13f2d4) ---
 // At 0x13f2d4: r0, r1 (after strh), r3 (after strh), CPSR are all dead!
 // [fp, #-0x160] = pVideoResInfo; [pRes + 4] = uint16 EncodeWidth.
-// If EncodeWidth >= 3840 (4K) -> GopN = 12 (Long-GOP, M=1 zero B-frames).
-// Else (2.7K / 1080p)         -> GopN = 1  (All-I!).
+//   EncodeWidth >= 3840 (4K)          -> GopN = 12 (Long-GOP, M=1 zero B-frames)
+//   1920 <= EncodeWidth < 3840 (2.7K) -> GopN = 1  (All-I!)
+//   EncodeWidth < 1920 (HD Standby VF)-> GopN = 8  (Short-GOP HEVC, 3x sharper VF!)
 const gopCave = [];
 {
   const emit = w => gopCave.push(w >>> 0);
   const pc = () => GOP_CAVE_ADDR + gopCave.length * 4;
-  emit(0xe51b0160);                      // ldr  r0, [fp, #-0x160]
-  emit(0xe1d000b4);                      // ldrh r0, [r0, #4]      (EncodeWidth)
-  emit(0xe3500c0f);                      // cmp  r0, #0x0f00       (3840)
-  emit(0x23a0100c);                      // movhs r1, #12          (4K: Long-GOP N=12)
-  emit(0x33a01001);                      // movlo r1, #1           (2.7K/1080p: All-I N=1)
-  emit(0xe1c310b0);                      // strh r1, [r3, #0]      (store GopN)
+  emit(0xe51b0160);                      // ldr   r0, [fp, #-0x160]
+  emit(0xe1d000b4);                      // ldrh  r0, [r0, #4]      (EncodeWidth)
+  emit(0xe3a01001);                      // mov   r1, #1            (default: 2.7K/1080p All-I)
+  emit(0xe3500c0f);                      // cmp   r0, #0x0f00       (3840)
+  emit(0x23a0100c);                      // movhs r1, #12           (4K: Long-GOP N=12)
+  emit(0xe3500d1e);                      // cmp   r0, #0x0780       (1920 = 0x1e ror 26)
+  emit(0x33a01008);                      // movlo r1, #8            (Standby VF <1920: Short-GOP N=8)
+  emit(0xe1c310b0);                      // strh  r1, [r3, #0]      (store GopN)
   emit(bInsn(pc(), 0x13f2d8, 0xe));      // b 0x13f2d8
   console.log(`GOP cave: ${gopCave.length} words, ends @ ${hex(pc())} (limit ${hex(HLG_LUT_ADDR)})`);
   if (pc() > HLG_LUT_ADDR) throw new Error("GOP cave overflow!");
@@ -336,6 +339,12 @@ lines.push("writel 0x002102bc 0xe3833001");
 // 1440P 4:3 24fps (ResID 22) -> 2.7K 4:3 Open-Gate (2720x2032)
 lines.push("writel 0x00ac2cfc 0x07f00aa0");
 lines.push("writel 0x00acb594 0x07f00aa0");
+
+// HD Standby Live Viewfinder (ResID 73 4:3 640x480 -> 1280x960, ResID 71 16:9 864x480 -> 1280x720)
+lines.push("writel 0x00ac31c4 0x03c00500"); // NTSC 4:3 24p VF -> 1280x960
+lines.push("writel 0x00acba5c 0x03c00500"); // PAL  4:3 24p VF -> 1280x960
+lines.push("writel 0x00ac3194 0x02d00500"); // NTSC 16:9 24p VF -> 1280x720
+lines.push("writel 0x00acba2c 0x02d00500"); // PAL  16:9 24p VF -> 1280x720
 
 // True 24.000 fps (IMX377 VMAX & video resolution tables)
 lines.push("writel 0x0072b150 0x00001577");
