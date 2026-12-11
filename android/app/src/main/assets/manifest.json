@@ -6,7 +6,7 @@
     "summary": "10-bit HEVC All-I 150 Mbps, 2.7K 4:3 24.000p, Apple Log Rec.2020, Highlight Chroma Roll-Off, 320 kbps AAC, 960x720 3.5M Wi-Fi preview"
   },
   "beta": {
-    "version": "test18-rc2",
+    "version": "test18-rc3",
     "file": "cineyi_beta.ash",
     "summary": "4K Long-GOP 190M, 2.7K All-I 175M, Flat=Apple Log & Yi=BT.2100 HLG, HD 1280x960 Standby VF, ALC5633 ALC OFF + PGA 0x0e"
   }

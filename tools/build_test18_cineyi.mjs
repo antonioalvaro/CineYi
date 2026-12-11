@@ -370,6 +370,15 @@ for (const a of [
 ]) {
   lines.push(`writel ${hex(a)} 0x432f0000`);
 }
+// Standby HEVC VF Bitrates (ResID 70..73, High/Med/Low): 1.0 Mbps -> 6.0 Mbps (0x40c00000)
+for (const a of [
+  0x00aba9a4, 0x00aba9b4, 0x00aba9c4,
+  0x00aba9d4, 0x00aba9e4, 0x00aba9f4,
+  0x00abaa04, 0x00abaa14, 0x00abaa24,
+  0x00abaa34, 0x00abaa44, 0x00abaa54
+]) {
+  lines.push(`writel ${hex(a)} 0x40c00000`);
+}
 
 // Per-Resolution GOP cave + hook (4K = Long-GOP N=12, 2.7K/1080p = All-I N=1)
 gopCave.forEach((w, i) => lines.push(`writel ${hex(GOP_CAVE_ADDR + i * 4)} ${hex(w)}`));
