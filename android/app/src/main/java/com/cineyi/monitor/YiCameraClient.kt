@@ -13,6 +13,9 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class VideoPreset(
     val label: String,
@@ -329,7 +332,10 @@ class YiCameraClient(
                         token = json.optInt("param", 1)
                         isConnected = true
                         didInit10BitPool = false
-                        listener?.onConnectionChanged(true, "Connected (initializing 10-bit VF...)")
+                        listener?.onConnectionChanged(true, "Connected (syncing clock & 10-bit VF...)")
+                        // Auto-sync camera RTC clock to phone's exact local date & time!
+                        val nowClock = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                        sendSetting("camera_clock", nowClock)
                         sendJson(JSONObject().put("msg_id", 13).put("token", token))
                         sendJson(JSONObject().put("msg_id", 3).put("token", token))
                     } else {
