@@ -5,17 +5,19 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 
-enum class CineAction(val prefKey: String, val label: String) {
-    REC_TOGGLE("rec_toggle", "Start / Stop REC"),
-    LUT_TOGGLE("lut_toggle", "Toggle LUT (709 / LOG)"),
-    FC_TOGGLE("fc_toggle", "Toggle False Color"),
-    MASK_NEXT("mask_next", "Cycle Framing Mask"),
-    DESQUEEZE_TOGGLE("desqueeze_toggle", "Toggle 1.33x Desqueeze"),
-    FEED_TOGGLE("feed_toggle", "Toggle Feed / Remote"),
-    SHUTTER_NEXT("shutter_next", "Cycle Shutter Angle"),
-    ISO_NEXT("iso_next", "Cycle ISO"),
-    WB_NEXT("wb_next", "Cycle White Balance"),
-    EV_NEXT("ev_next", "Cycle EV");
+enum class CineAction(val prefKey: String, val label: String, val allowWhileRecording: Boolean = true) {
+    REC_TOGGLE("rec_toggle", "Start / Stop REC", true),
+    LUT_TOGGLE("lut_toggle", "Toggle LUT (709 / LOG)", true),
+    FC_TOGGLE("fc_toggle", "Toggle False Color", true),
+    MASK_NEXT("mask_next", "Cycle Framing Mask", true),
+    DESQUEEZE_TOGGLE("desqueeze_toggle", "Toggle 1.33x Desqueeze", true),
+    FEED_TOGGLE("feed_toggle", "Toggle Feed / Remote", true),
+    SHUTTER_NEXT("shutter_next", "Cycle Shutter Angle", false),
+    ISO_UP("iso_up", "ISO + (Higher)", false),
+    ISO_DOWN("iso_down", "ISO - (Lower)", false),
+    WB_NEXT("wb_next", "Cycle White Balance", false),
+    EV_UP("ev_up", "EV + (Brighter)", false),
+    EV_DOWN("ev_down", "EV - (Darker)", false);
 }
 
 /**

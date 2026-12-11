@@ -94,6 +94,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var currentIso: String = "auto"
     private var currentWb: String = "auto"
     private var currentEv: String = "0"
+    private var learningAction: CineAction? = null
+    private var learningDialog: AlertDialog? = null
 
     private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -249,13 +251,19 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             logDebug("UI: tap ${if (isRecording) "STOP" else "REC"} (connected=${yiClient.isConnected})")
             if (isRecording) yiClient.stopRecording() else yiClient.startRecording()
         }
-        btnShutter.setOnClickListener { showShutterPicker() }
-        btnIso.setOnClickListener { cycleIso() }
-        btnWb.setOnClickListener { cycleWb() }
-        btnEv.setOnClickListener { cycleEv() }
+        btnShutter.setOnClickListener { if (!isRecording) showShutterPicker() }
+        btnIso.setOnClickListener { if (!isRecording) cycleIso() }
+        btnWb.setOnClickListener { if (!isRecording) cycleWb() }
+        btnEv.setOnClickListener { if (!isRecording) cycleEv() }
 
         // Open Joy-Con / Controller mapping submenu & debug log viewer
-        btnController.setOnClickListener { showControllerMenu() }
+        btnController.setOnClickListener {
+            if (isRecording) {
+                Toast.makeText(this, "Stop recording before remapping controller", Toast.LENGTH_SHORT).show()
+            } else {
+                showControllerMenu()
+            }
+        }
         btnLog.setOnClickListener { showLogDialog() }
         statusText.setOnClickListener { showLogDialog() }
 
@@ -631,7 +639,28 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         yiClient.setSetting("video_shutter", currentShutterYi)
     }
 
+    private fun stepIso(delta: Int) {
+        val idx = YI_ISO_OPTIONS.indexOf(currentIso).coerceAtLeast(0)
+        val next = (idx + delta).coerceIn(0, YI_ISO_OPTIONS.lastIndex)
+        if (next != idx) {
+            currentIso = YI_ISO_OPTIONS[next]
+            btnIso.text = "ISO\n${currentIso.uppercase()}"
+            yiClient.setSetting("iq_video_iso", currentIso)
+        }
+    }
+
+    private fun stepEv(delta: Int) {
+        val idx = YI_EV_OPTIONS.indexOf(currentEv).coerceAtLeast(0)
+        val next = (idx + delta).coerceIn(0, YI_EV_OPTIONS.lastIndex)
+        if (next != idx) {
+            currentEv = YI_EV_OPTIONS[next]
+            btnEv.text = "EV\n$currentEv"
+            yiClient.setSetting("iq_video_ev", currentEv)
+        }
+    }
+
     private fun executeAction(action: CineAction) {
+        if (isRecording && !action.allowWhileRecording) return
         logDebug("PAD: ${action.label}")
         when (action) {
             CineAction.REC_TOGGLE -> btnRecord.performClick()
@@ -641,9 +670,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             CineAction.DESQUEEZE_TOGGLE -> btnDesqueeze.performClick()
             CineAction.FEED_TOGGLE -> btnPreview.performClick()
             CineAction.SHUTTER_NEXT -> cycleShutter()
-            CineAction.ISO_NEXT -> cycleIso()
+            CineAction.ISO_UP -> stepIso(+1)
+            CineAction.ISO_DOWN -> stepIso(-1)
             CineAction.WB_NEXT -> cycleWb()
-            CineAction.EV_NEXT -> cycleEv()
+            CineAction.EV_UP -> stepEv(+1)
+            CineAction.EV_DOWN -> stepEv(-1)
         }
     }
 
@@ -668,52 +699,85 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             .show()
     }
 
+    private fun finishLearnBinding(action: CineAction, inputId: String) {
+        learningAction = null
+        val dlg = learningDialog
+        learningDialog = null
+        controllerMapper.setBinding(action, inputId)
+        val pretty = controllerMapper.formatBinding(inputId)
+        logDebug("PAD bind: ${action.label} = $pretty")
+        Toast.makeText(this, "${action.label} → $pretty", Toast.LENGTH_SHORT).show()
+        dlg?.dismiss()
+        showControllerMenu()
+    }
+
     private fun showLearnInputDialog(action: CineAction) {
         val current = controllerMapper.formatBinding(controllerMapper.getBinding(action))
         val dialog = AlertDialog.Builder(this)
             .setTitle("Assign: ${action.label}")
-            .setMessage("Current: $current\n\nPress any Joy-Con button or push the stick in a direction now...")
+            .setMessage("Current: $current\n\nPress any Joy-Con button or push the analog stick in a direction now...")
             .setNeutralButton("Clear") { _, _ ->
+                learningAction = null
+                learningDialog = null
                 controllerMapper.setBinding(action, null)
                 Toast.makeText(this, "Cleared ${action.label}", Toast.LENGTH_SHORT).show()
                 showControllerMenu()
             }
-            .setNegativeButton("Cancel") { _, _ -> showControllerMenu() }
+            .setNegativeButton("Cancel") { _, _ ->
+                learningAction = null
+                learningDialog = null
+                showControllerMenu()
+            }
             .create()
 
-        dialog.setOnKeyListener { d, _, event ->
+        learningAction = action
+        learningDialog = dialog
+        dialog.setOnDismissListener {
+            if (learningDialog === dialog) {
+                learningAction = null
+                learningDialog = null
+            }
+        }
+
+        dialog.setOnKeyListener { _, _, event ->
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 val id = controllerMapper.extractKeyInput(event)
                 if (id != null) {
-                    controllerMapper.setBinding(action, id)
-                    val pretty = controllerMapper.formatBinding(id)
-                    logDebug("PAD bind: ${action.label} = $pretty")
-                    Toast.makeText(this, "${action.label} → $pretty", Toast.LENGTH_SHORT).show()
-                    d.dismiss()
-                    showControllerMenu()
+                    finishLearnBinding(action, id)
                     return@setOnKeyListener true
                 }
             }
             false
         }
 
-        // Also capture Joy-Con analog stick / D-pad hat motion while dialog is open
+        // Capture analog stick / D-pad hat directly via dialog Window.Callback so focus never misses it!
         dialog.setOnShowListener {
-            dialog.window?.decorView?.setOnGenericMotionListener { _, event ->
-                val hits = controllerMapper.extractMotionInputs(event)
-                val first = hits.firstOrNull()
-                if (first != null) {
-                    controllerMapper.setBinding(action, first)
-                    val pretty = controllerMapper.formatBinding(first)
-                    logDebug("PAD bind: ${action.label} = $pretty")
-                    Toast.makeText(this, "${action.label} → $pretty", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    showControllerMenu()
-                    true
-                } else false
+            val win = dialog.window ?: return@setOnShowListener
+            val origCb = win.callback
+            win.callback = object : android.view.Window.Callback by origCb {
+                override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                    val first = controllerMapper.extractMotionInputs(event).firstOrNull()
+                    if (first != null) {
+                        finishLearnBinding(action, first)
+                        return true
+                    }
+                    return origCb.dispatchGenericMotionEvent(event)
+                }
             }
         }
         dialog.show()
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val la = learningAction
+        if (la != null) {
+            val first = controllerMapper.extractMotionInputs(ev).firstOrNull()
+            if (first != null) {
+                finishLearnBinding(la, first)
+                return true
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -792,6 +856,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         runOnUiThread {
             isRecording = recording
             cropOverlay.isRecording = recording
+            val recAlpha = if (recording) 0.38f else 1.0f
+            btnIso.alpha = recAlpha
+            btnWb.alpha = recAlpha
+            btnEv.alpha = recAlpha
+            btnShutter.alpha = recAlpha
+            btnController.alpha = recAlpha
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
                 recSeconds = 0
