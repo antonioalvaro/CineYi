@@ -1,6 +1,7 @@
 package com.cineyi.monitor
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -8,7 +9,10 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
+import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -188,20 +192,46 @@ class SyncedWavRecorder(private val context: Context) {
 
     /**
      * Renames the completed WAV to include BOTH the original Yi SD filename and the
-     * timestamped suggested filename (e.g. YI031401__YI_20261210_2335_001.wav).
+     * timestamped suggested filename (e.g. YI031401__YI_20261210_2335_001.wav)
+     * and exports it directly to Documents/CineYi/wav/ via MediaStore!
      */
     fun renameLastToClip(yiClipName: String, suggestedMp4Name: String): String? {
         val src = lastCompletedFile ?: currentFile ?: return null
         if (!src.exists()) return null
         val yiBase = yiClipName.substringBeforeLast('.').ifBlank { "YI" }
         val sugBase = suggestedMp4Name.substringBeforeLast('.')
-        val dst = File(wavDir, "${yiBase}__${sugBase}.wav")
-        return if (src.renameTo(dst)) {
+        val finalName = "${yiBase}__${sugBase}.wav"
+        val dst = File(wavDir, finalName)
+        val localFile = if (src.renameTo(dst)) {
             lastCompletedFile = dst
-            dst.name
+            dst
         } else {
-            src.name
+            src
         }
+        exportToDocuments(localFile, finalName)
+        return localFile.name
+    }
+
+    private fun exportToDocuments(source: File, displayName: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/CineYi/wav")
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Files.getContentUri("external"), values) ?: return
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(source).use { inp -> inp.copyTo(out) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val pubDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "CineYi/wav")
+                pubDir.mkdirs()
+                source.copyTo(File(pubDir, displayName), overwrite = true)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun writeWavHeader(raf: RandomAccessFile, sampleRate: Int, channels: Int, bitsPerSample: Int, dataLen: Long) {
