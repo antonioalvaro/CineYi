@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var btnWifi: TextView
     private lateinit var btnReconnect: TextView
     private lateinit var btnLandscapeSettings: ImageView
+    private lateinit var btnExitLandscape: TextView
     private lateinit var btnRecord: TextView
     private lateinit var btnShutter: TextView
     private lateinit var btnIso: TextView
@@ -341,6 +342,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnWifi = findViewById(R.id.btnWifi)
         btnReconnect = findViewById(R.id.btnReconnect)
         btnLandscapeSettings = findViewById(R.id.btnLandscapeSettings)
+        btnExitLandscape = findViewById(R.id.btnExitLandscape)
         btnRecord = findViewById(R.id.btnRecord)
         btnShutter = findViewById(R.id.btnShutter)
         btnIso = findViewById(R.id.btnIso)
@@ -482,7 +484,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
         pBtnExpandLandscape.setOnClickListener {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            mainHandler.postDelayed({ requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }, 1500)
+        }
+        btnExitLandscape.setOnClickListener {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            mainHandler.postDelayed({ requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }, 800)
         }
 
         // Exposure: Shutter & ISO remain UNLOCKED while recording!

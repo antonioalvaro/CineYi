@@ -865,6 +865,20 @@
                 android:contentDescription="Settings"
                 android:padding="2dp"
                 android:src="@drawable/ic_settings" />
+
+            <View android:layout_width="1dp" android:layout_height="16dp" android:layout_marginHorizontal="8dp" android:background="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/btnExitLandscape"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:text="PORT"
+                android:textColor="#9CA3AF"
+                android:textSize="10sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- TOP-CENTER BOLD RECORDING TIMER PILL -->
