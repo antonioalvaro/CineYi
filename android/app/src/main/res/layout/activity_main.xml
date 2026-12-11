@@ -113,9 +113,10 @@
         android:paddingHorizontal="14dp">
 
         <ImageView
+            android:id="@+id/btnLogo"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:contentDescription="CineYi"
+            android:contentDescription="CineYi Mod Manager"
             android:src="@drawable/ic_cineyi_logo" />
 
         <View

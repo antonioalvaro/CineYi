@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.MessageDigest
 
 data class VideoPreset(
     val label: String,
@@ -93,6 +94,7 @@ class YiCameraClient(
         fun onResolutionUpdated(yiValue: String)
         fun onColorProfileUpdated(isHlg: Boolean)
         fun onMicLevelUpdated(micLevel: String)
+        fun onFirmwareUpdated(swVersion: String, supported: Boolean)
         fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String)
         fun onClipRecorded(clipPath: String, fileSize: Long)
         fun onBatteryUpdated(percent: Int)
@@ -110,8 +112,14 @@ class YiCameraClient(
         private set
     @Volatile var isPalStandard: Boolean = false
         private set
+    @Volatile var swVersion: String = ""
+        private set
+    val isSupportedFirmware: Boolean
+        get() = swVersion.startsWith("Z18V13L_1.4.14")
     @Volatile private var didInit10BitPool: Boolean = false
     @Volatile private var gotRtspAfterStop: Boolean = false
+    @Volatile private var pendingUploadBytes: ByteArray? = null
+    @Volatile private var pendingUploadCallback: ((String) -> Unit)? = null
 
     fun connect() {
         disconnect()
@@ -202,6 +210,58 @@ class YiCameraClient(
         if (token == 0) return
         scope.launch {
             sendJson(JSONObject().put("msg_id", 514).put("token", token))
+        }
+    }
+
+    fun uploadAutoexecAndReboot(ashBytes: ByteArray, onStatus: (String) -> Unit) {
+        if (token == 0 || !isConnected) {
+            onStatus("Not connected to Yi 4K+")
+            return
+        }
+        if (!isSupportedFirmware) {
+            onStatus("Blocked: unsupported firmware ($swVersion). Requires Z18V13L_1.4.14.")
+            return
+        }
+        scope.launch {
+            try {
+                val md5 = MessageDigest.getInstance("MD5")
+                    .digest(ashBytes)
+                    .joinToString("") { "%02x".format(it) }
+                pendingUploadBytes = ashBytes
+                pendingUploadCallback = onStatus
+                onStatus("Requesting put_file (${ashBytes.size} bytes)...")
+                sendJson(
+                    JSONObject()
+                        .put("msg_id", 1286)
+                        .put("token", token)
+                        .put("param", "/tmp/fuse_d/autoexec.ash")
+                        .put("size", ashBytes.size)
+                        .put("md5sum", md5)
+                        .put("offset", 0)
+                )
+            } catch (e: Exception) {
+                pendingUploadBytes = null
+                onStatus("Upload init err: ${e.message}")
+            }
+        }
+    }
+
+    fun removeAutoexecAndReboot(onStatus: (String) -> Unit) {
+        if (token == 0 || !isConnected) {
+            onStatus("Not connected to Yi 4K+")
+            return
+        }
+        scope.launch {
+            onStatus("Removing /tmp/fuse_d/autoexec.ash...")
+            sendJson(
+                JSONObject()
+                    .put("msg_id", 1281)
+                    .put("token", token)
+                    .put("param", "/tmp/fuse_d/autoexec.ash")
+            )
+            delay(500)
+            onStatus("Rebooting camera to stock...")
+            sendSetting("dev_reboot", "on")
         }
     }
 
@@ -305,6 +365,7 @@ class YiCameraClient(
                         var appStatus = ""
                         var flatColor = "flat"
                         var micLevel = "high"
+                        var fw = ""
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
                             if (item.has("video_resolution")) res = item.optString("video_resolution")
@@ -315,7 +376,12 @@ class YiCameraClient(
                             if (item.has("app_status")) appStatus = item.optString("app_status")
                             if (item.has("video_flat_color")) flatColor = item.optString("video_flat_color")
                             if (item.has("mic_level")) micLevel = item.optString("mic_level")
+                            if (item.has("sw_version")) fw = item.optString("sw_version")
                             if (item.has("video_standard")) isPalStandard = item.optString("video_standard").equals("PAL", ignoreCase = true)
+                        }
+                        if (fw.isNotEmpty()) {
+                            swVersion = fw
+                            listener?.onFirmwareUpdated(fw, isSupportedFirmware)
                         }
                         if (res.isNotEmpty()) listener?.onResolutionUpdated(res)
                         listener?.onColorProfileUpdated(flatColor.equals("yi", ignoreCase = true))
@@ -352,8 +418,48 @@ class YiCameraClient(
                     listener?.onLog("REC stop rval=$rval")
                     if (rval == 0) listener?.onRecordingChanged(false)
                 }
+                1286 -> {
+                    val data = pendingUploadBytes
+                    val cb = pendingUploadCallback
+                    if (rval == 0 && data != null) {
+                        scope.launch {
+                            try {
+                                cb?.invoke("Streaming ${data.size} bytes to port 8787...")
+                                Socket().use { ds ->
+                                    ds.connect(InetSocketAddress(host, 8787), 5000)
+                                    ds.getOutputStream().use { os ->
+                                        os.write(data)
+                                        os.flush()
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                pendingUploadBytes = null
+                                cb?.invoke("Data port 8787 err: ${e.message}")
+                            }
+                        }
+                    } else {
+                        pendingUploadBytes = null
+                        cb?.invoke("put_file rejected (rval=$rval)")
+                    }
+                }
                 7 -> {
                     when (type) {
+                        "put_file_complete" -> {
+                            pendingUploadBytes = null
+                            val cb = pendingUploadCallback
+                            pendingUploadCallback = null
+                            cb?.invoke("Upload complete! Rebooting Yi 4K+...")
+                            scope.launch {
+                                delay(350)
+                                sendSetting("dev_reboot", "on")
+                            }
+                        }
+                        "put_file_fail" -> {
+                            pendingUploadBytes = null
+                            val cb = pendingUploadCallback
+                            pendingUploadCallback = null
+                            cb?.invoke("Upload failed on camera (MD5 mismatch or SD full)")
+                        }
                         "streaming_stop" -> listener?.onStreamingStopped()
                         "vf_start", "streaming_start" -> {
                             gotRtspAfterStop = true

@@ -457,5 +457,8 @@ lines.push("t app test record duals 1");
 lines.push("t app test record enctype 0 1");
 
 const outPath = "/config/workspace/yi4kplus-mod/scripts/test18_cineyi_hlg_4k.ash";
-fs.writeFileSync(outPath, lines.join("\n") + "\n", "utf8");
-console.log(`Wrote ${outPath} (${lines.length} commands)`);
+const betaPath = "/config/workspace/yi4kplus-mod/scripts/cineyi_beta.ash";
+const content = lines.join("\n") + "\n";
+fs.writeFileSync(outPath, content, "utf8");
+fs.writeFileSync(betaPath, content, "utf8");
+console.log(`Wrote ${outPath} & ${betaPath} (${lines.length} commands)`);

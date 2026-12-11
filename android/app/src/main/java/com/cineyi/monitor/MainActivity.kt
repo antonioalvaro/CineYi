@@ -25,6 +25,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -52,6 +53,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var remoteClipsChip: TextView
 
     // Top / Left floating pills
+    private lateinit var btnLogo: ImageView
     private lateinit var btnResolution: TextView
     private lateinit var btnColorProfile: TextView
     private lateinit var btnMic: TextView
@@ -75,6 +77,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var clipLogger: ClipMetadataLogger
     private lateinit var controllerMapper: ControllerMapper
     private lateinit var wavRecorder: SyncedWavRecorder
+    private lateinit var ashUpdater: AshUpdater
     private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var useTcpRtsp = false
@@ -120,6 +123,84 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         } catch (_: Exception) {}
     }
 
+    private fun showModManagerDialog() {
+        val stable = ashUpdater.getStable()
+        val beta = ashUpdater.getBeta()
+        val fwLine = when {
+            !yiClient.isConnected -> "Camera: Not connected"
+            yiClient.isSupportedFirmware -> "Camera FW: ${yiClient.swVersion.take(14)} ✓ (Supported)"
+            else -> "⚠ UNSUPPORTED FW: ${yiClient.swVersion} (Requires Z18V13L_1.4.14)"
+        }
+        val items = arrayOf(
+            "1. Fetch Latest Stable & Beta from GitHub",
+            "2. Install Stable → Yi & Reboot (${if (stable.exists) stable.version else "Not fetched"})",
+            "3. Install Beta → Yi & Reboot (${if (beta.exists) beta.version else "Not fetched"})",
+            "4. Restore Stock (Remove autoexec.ash & Reboot)"
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("CineYi Mod Manager\n$fwLine")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        Toast.makeText(this, "Fetching from GitHub...", Toast.LENGTH_SHORT).show()
+                        ashUpdater.fetchFromGitHub { ok, msg ->
+                            runOnUiThread {
+                                logDebug("MOD: $msg")
+                                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                                if (ok) showModManagerDialog()
+                            }
+                        }
+                    }
+                    1 -> installCachedChannel(stable)
+                    2 -> installCachedChannel(beta)
+                    3 -> {
+                        if (!yiClient.isConnected) {
+                            Toast.makeText(this, "Connect to Yi 4K+ Wi-Fi first", Toast.LENGTH_SHORT).show()
+                        } else {
+                            stopRtspPlayer()
+                            yiClient.removeAutoexecAndReboot { msg ->
+                                runOnUiThread {
+                                    logDebug("MOD: $msg")
+                                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun installCachedChannel(ch: CachedModChannel) {
+        if (!ch.exists) {
+            Toast.makeText(this, "Tap 'Fetch Latest Stable & Beta from GitHub' first", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!yiClient.isConnected) {
+            Toast.makeText(this, "Connect to Yi 4K+ Wi-Fi first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!yiClient.isSupportedFirmware) {
+            AlertDialog.Builder(this)
+                .setTitle("Unsupported Firmware")
+                .setMessage("Detected: ${yiClient.swVersion}\n\nCineYi RAM patches require Yi 4K+ firmware Z18V13L_1.4.14. Installation blocked for safety.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        stopRtspPlayer()
+        val bytes = ch.file.readBytes()
+        yiClient.uploadAutoexecAndReboot(bytes) { msg ->
+            runOnUiThread {
+                logDebug("MOD: $msg")
+                statusText.text = msg
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showLogDialog() {
         val text = synchronized(this) { debugLog.joinToString("\n") }
         AlertDialog.Builder(this)
@@ -157,6 +238,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         clipLogger = ClipMetadataLogger(this)
         controllerMapper = ControllerMapper(this)
         wavRecorder = SyncedWavRecorder(this)
+        ashUpdater = AshUpdater(this)
 
         glMonitorView = findViewById(R.id.glMonitorView)
         cropOverlay = findViewById(R.id.cropOverlay)
@@ -174,6 +256,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         remoteClipsChip = findViewById(R.id.remoteClipsChip)
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
+        btnLogo = findViewById(R.id.btnLogo)
         btnResolution = findViewById(R.id.btnResolution)
         btnColorProfile = findViewById(R.id.btnColorProfile)
         btnMic = findViewById(R.id.btnMic)
@@ -201,6 +284,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         remoteClipsChip.text = "CLIPS: $existingClips"
 
         // Left / Top handlers
+        btnLogo.setOnClickListener {
+            if (isRecording) {
+                Toast.makeText(this, "Stop recording before opening Mod Manager", Toast.LENGTH_SHORT).show()
+            } else {
+                showModManagerDialog()
+            }
+        }
         btnResolution.setOnClickListener { showResolutionPicker() }
         btnColorProfile.setOnClickListener {
             isHlgProfile = !isHlgProfile
@@ -909,6 +999,15 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         runOnUiThread {
             currentMicLevel = micLevel
             updateMicUi()
+        }
+    }
+
+    override fun onFirmwareUpdated(swVersion: String, supported: Boolean) {
+        runOnUiThread {
+            logDebug("FW: $swVersion (supported=$supported)")
+            if (!supported) {
+                Toast.makeText(this, "⚠ Unsupported FW: $swVersion (needs Z18V13L_1.4.14)", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
