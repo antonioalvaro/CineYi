@@ -126,8 +126,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun showModManagerDialog() {
         val stable = ashUpdater.getStable()
         val beta = ashUpdater.getBeta()
+        if (yiClient.isConnected && yiClient.swVersion.isEmpty()) {
+            yiClient.refreshSettings()
+        }
         val fwLine = when {
             !yiClient.isConnected -> "Camera: Not connected"
+            yiClient.swVersion.isEmpty() -> "Camera FW: Reading... (tap again in 1s)"
             yiClient.isSupportedFirmware -> "Camera FW: ${yiClient.swVersion.take(14)} ✓ (Supported)"
             else -> "⚠ UNSUPPORTED FW: ${yiClient.swVersion} (Requires Z18V13L_1.4.14)"
         }

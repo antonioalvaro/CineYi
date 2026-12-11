@@ -118,7 +118,7 @@ class YiCameraClient(
     @Volatile var swVersion: String = ""
         private set
     val isSupportedFirmware: Boolean
-        get() = swVersion.startsWith("Z18V13L_1.4.14")
+        get() = swVersion.contains("1.4.14") && swVersion.startsWith("Z18", ignoreCase = true)
     @Volatile private var didInit10BitPool: Boolean = false
     @Volatile private var gotRtspAfterStop: Boolean = false
     @Volatile private var pendingUploadBytes: ByteArray? = null
@@ -152,6 +152,13 @@ class YiCameraClient(
         try { socket?.close() } catch (_: Exception) {}
         socket = null
         out = null
+    }
+
+    fun refreshSettings() {
+        if (token == 0 || !isConnected) return
+        scope.launch {
+            sendJson(JSONObject().put("msg_id", 3).put("token", token))
+        }
     }
 
     fun startViewfinder() {
@@ -333,11 +340,15 @@ class YiCameraClient(
                         isConnected = true
                         didInit10BitPool = false
                         listener?.onConnectionChanged(true, "Connected (syncing clock & 10-bit VF...)")
-                        // Auto-sync camera RTC clock to phone's exact local date & time!
-                        val nowClock = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-                        sendSetting("camera_clock", nowClock)
-                        sendJson(JSONObject().put("msg_id", 13).put("token", token))
-                        sendJson(JSONObject().put("msg_id", 3).put("token", token))
+                        // Space out initial commands so Yi's ComposeCmdFromLinx never drops msg_id 3!
+                        scope.launch {
+                            sendJson(JSONObject().put("msg_id", 3).put("token", token))
+                            delay(200)
+                            sendJson(JSONObject().put("msg_id", 13).put("token", token))
+                            delay(200)
+                            val nowClock = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                            sendSetting("camera_clock", nowClock)
+                        }
                     } else {
                         listener?.onConnectionChanged(false, "Session rejected ($rval)")
                     }
