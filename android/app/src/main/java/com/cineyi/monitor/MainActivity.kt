@@ -131,6 +131,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var switchStartPreview: SwitchCompat
     private lateinit var rowSettingsResolution: LinearLayout
     private lateinit var valSettingsResolution: TextView
+    private lateinit var rowSettingsFramerate: LinearLayout
+    private lateinit var valSettingsFramerate: TextView
     private lateinit var rowSettingsColorProfile: LinearLayout
     private lateinit var valSettingsColorProfile: TextView
     private lateinit var rowSettingsMic: LinearLayout
@@ -353,6 +355,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         switchStartPreview = findViewById(R.id.switchStartPreview)
         rowSettingsResolution = findViewById(R.id.rowSettingsResolution)
         valSettingsResolution = findViewById(R.id.valSettingsResolution)
+        rowSettingsFramerate = findViewById(R.id.rowSettingsFramerate)
+        valSettingsFramerate = findViewById(R.id.valSettingsFramerate)
         rowSettingsColorProfile = findViewById(R.id.rowSettingsColorProfile)
         valSettingsColorProfile = findViewById(R.id.valSettingsColorProfile)
         rowSettingsMic = findViewById(R.id.rowSettingsMic)
@@ -422,7 +426,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pPreviewResChip.setOnClickListener(resClick)
         btnResolution.setOnClickListener(resClick)
         remoteResChip.setOnClickListener(resClick)
-        rowSettingsResolution.setOnClickListener(resClick)
+        rowSettingsResolution.setOnClickListener {
+            if (isRecording) Toast.makeText(this, "Stop recording to change resolution", Toast.LENGTH_SHORT).show()
+            else showResolutionOnlyPicker()
+        }
+        rowSettingsFramerate.setOnClickListener {
+            if (isRecording) Toast.makeText(this, "Stop recording to change framerate", Toast.LENGTH_SHORT).show()
+            else showFrameratePicker()
+        }
 
         val profileClick = View.OnClickListener { toggleColorProfile() }
         pProfileChip.setOnClickListener(profileClick)
@@ -694,7 +705,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         settingsConnBadge.setTextColor(if (yiClient.isConnected) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5"))
         switchAutoReconnect.isChecked = autoReconnect
         switchStartPreview.isChecked = prefs.getBoolean("start_with_preview", false)
-        valSettingsResolution.text = currentPreset.label
+        valSettingsResolution.text = resolutionGroupName(currentPreset)
+        valSettingsFramerate.text = "${currentPreset.fps}fps"
         valSettingsColorProfile.text = if (isHlgProfile) "HLG / Rec.2020" else "Apple Log / Rec.2020"
         valSettingsColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
         valSettingsMic.text = currentMicLevel.uppercase()
@@ -1097,23 +1109,65 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         streamSpecsText.text = if (previewEnabled) "STREAM: --" else "REMOTE MODE • PREVIEW OFF"
     }
 
+    private fun resolutionGroupName(preset: VideoPreset): String = when {
+        preset.isOpenGate43 -> "2.7K Open Gate (4:3)"
+        preset.label.startsWith("2.7K") -> "2.7K (16:9)"
+        preset.label.startsWith("4K") -> "4K (16:9)"
+        else -> "1080p (16:9)"
+    }
+
+    private fun applyChosenPreset(chosen: VideoPreset) {
+        currentPreset = chosen
+        if (chosen.isOpenGate43 && cropOverlay.frameMask == FrameMask.OFF) {
+            applyFrameMask(FrameMask.ZOOM_16_9)
+        }
+        if (currentShutterAngle != ShutterAngle.AUTO) {
+            currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, yiClient.isPalStandard)
+        }
+        syncAllUi()
+        stopRtspPlayer()
+        yiClient.setResolution(chosen, currentShutterAngle)
+    }
+
+    private fun showResolutionOnlyPicker() {
+        val groups = CINEYI_PRESETS.map { resolutionGroupName(it) }.distinct()
+        val curGroup = resolutionGroupName(currentPreset)
+        val checked = groups.indexOf(curGroup).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Resolution")
+            .setSingleChoiceItems(groups.toTypedArray(), checked) { dialog, which ->
+                val targetGroup = groups[which]
+                val candidates = CINEYI_PRESETS.filter { resolutionGroupName(it) == targetGroup }
+                val chosen = candidates.firstOrNull { it.fps == currentPreset.fps } ?: candidates.first()
+                applyChosenPreset(chosen)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showFrameratePicker() {
+        val curGroup = resolutionGroupName(currentPreset)
+        val candidates = CINEYI_PRESETS.filter { resolutionGroupName(it) == curGroup }
+        val labels = candidates.map { "${it.fps}fps" }.toTypedArray()
+        val checked = candidates.indexOfFirst { it.fps == currentPreset.fps }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Framerate ($curGroup)")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                applyChosenPreset(candidates[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showResolutionPicker() {
         val labels = CINEYI_PRESETS.map { it.label }.toTypedArray()
         val checked = CINEYI_PRESETS.indexOfFirst { it.yiValue == currentPreset.yiValue }.coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Resolution & Frame Rate")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
-                val chosen = CINEYI_PRESETS[which]
-                currentPreset = chosen
-                if (chosen.isOpenGate43 && cropOverlay.frameMask == FrameMask.OFF) {
-                    applyFrameMask(FrameMask.ZOOM_16_9)
-                }
-                if (currentShutterAngle != ShutterAngle.AUTO) {
-                    currentShutterYi = currentShutterAngle.toYiShutter(chosen.fps, yiClient.isPalStandard)
-                }
-                syncAllUi()
-                stopRtspPlayer()
-                yiClient.setResolution(chosen, currentShutterAngle)
+                applyChosenPreset(CINEYI_PRESETS[which])
                 dialog.dismiss()
             }
             .setNegativeButton("Cancel", null)
