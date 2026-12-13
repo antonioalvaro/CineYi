@@ -1088,9 +1088,10 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- ================================================================ -->
-    <!-- FULL-SCREEN SETTINGS OVERLAY (opened from ⚙ in Portrait/Landscape)-->
-    <!-- ================================================================ -->
+    <!-- FULL-SCREEN SETTINGS OVERLAY -->
     <include layout="@layout/view_settings" />
+
+    <!-- FULL-SCREEN MEDIA GALLERY OVERLAY -->
+    <include layout="@layout/view_gallery" />
 
 </FrameLayout>

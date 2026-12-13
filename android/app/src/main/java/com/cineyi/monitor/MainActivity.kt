@@ -29,12 +29,15 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.net.Uri
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.MediaController
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
@@ -150,9 +153,26 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var rowSettingsController: LinearLayout
     private lateinit var rowSettingsModManager: LinearLayout
     private lateinit var rowSettingsDebugLog: LinearLayout
+    private lateinit var rowSettingsGallery: LinearLayout
     private lateinit var valSettingsStorage: TextView
     private lateinit var progressSettingsStorage: ProgressBar
     private lateinit var valSettingsFirmware: TextView
+
+    // Gallery views
+    private lateinit var galleryOverlay: LinearLayout
+    private lateinit var btnGalleryBack: ImageView
+    private lateinit var btnGalleryRefresh: TextView
+    private lateinit var galleryPlayerBox: LinearLayout
+    private lateinit var galleryVideoView: VideoView
+    private lateinit var galleryPlayerStatus: TextView
+    private lateinit var galleryNowPlayingText: TextView
+    private lateinit var btnGalleryDownloadCurrent: TextView
+    private lateinit var btnGalleryClosePlayer: TextView
+    private lateinit var galleryStatusText: TextView
+    private lateinit var galleryListContainer: LinearLayout
+
+    private val galleryClient = YiGalleryClient()
+    private var currentGalleryItem: YiMediaItem? = null
 
     private lateinit var prefs: SharedPreferences
     private val yiClient = YiCameraClient()
@@ -375,9 +395,26 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         rowSettingsController = findViewById(R.id.rowSettingsController)
         rowSettingsModManager = findViewById(R.id.rowSettingsModManager)
         rowSettingsDebugLog = findViewById(R.id.rowSettingsDebugLog)
+        rowSettingsGallery = findViewById(R.id.rowSettingsGallery)
         valSettingsStorage = findViewById(R.id.valSettingsStorage)
         progressSettingsStorage = findViewById(R.id.progressSettingsStorage)
         valSettingsFirmware = findViewById(R.id.valSettingsFirmware)
+
+        // Gallery
+        galleryOverlay = findViewById(R.id.galleryOverlay)
+        btnGalleryBack = findViewById(R.id.btnGalleryBack)
+        btnGalleryRefresh = findViewById(R.id.btnGalleryRefresh)
+        galleryPlayerBox = findViewById(R.id.galleryPlayerBox)
+        galleryVideoView = findViewById(R.id.galleryVideoView)
+        galleryPlayerStatus = findViewById(R.id.galleryPlayerStatus)
+        galleryNowPlayingText = findViewById(R.id.galleryNowPlayingText)
+        btnGalleryDownloadCurrent = findViewById(R.id.btnGalleryDownloadCurrent)
+        btnGalleryClosePlayer = findViewById(R.id.btnGalleryClosePlayer)
+        galleryStatusText = findViewById(R.id.galleryStatusText)
+        galleryListContainer = findViewById(R.id.galleryListContainer)
+        val mc = MediaController(this)
+        mc.setAnchorView(galleryVideoView)
+        galleryVideoView.setMediaController(mc)
     }
 
     private fun wireListeners() {
@@ -515,13 +552,25 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnRecord.setOnClickListener(recClick)
 
         val logClick = View.OnClickListener { showLogDialog() }
-        pClipsChip.setOnClickListener(logClick)
-        pPreviewClipsChip.setOnClickListener(logClick)
-        clipCountText.setOnClickListener(logClick)
-        remoteClipsChip.setOnClickListener(logClick)
+        val galleryClick = View.OnClickListener { openGallery() }
+        pClipsChip.setOnClickListener(galleryClick)
+        pPreviewClipsChip.setOnClickListener(galleryClick)
+        clipCountText.setOnClickListener(galleryClick)
+        remoteClipsChip.setOnClickListener(galleryClick)
+        rowSettingsGallery.setOnClickListener {
+            settingsOverlay.visibility = View.GONE
+            openGallery()
+        }
         statusText.setOnClickListener(logClick)
         pStatusFooter.setOnClickListener(logClick)
         rowSettingsDebugLog.setOnClickListener(logClick)
+
+        btnGalleryBack.setOnClickListener { closeGallery() }
+        btnGalleryRefresh.setOnClickListener { refreshGallery() }
+        btnGalleryClosePlayer.setOnClickListener { stopGalleryPlayer() }
+        btnGalleryDownloadCurrent.setOnClickListener {
+            currentGalleryItem?.let { downloadGalleryItem(it) }
+        }
 
         rowSettingsController.setOnClickListener {
             if (isRecording) {
@@ -590,12 +639,186 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (galleryOverlay.visibility == View.VISIBLE) {
+            closeGallery()
+            return
+        }
         if (settingsOverlay.visibility == View.VISIBLE) {
             settingsOverlay.visibility = View.GONE
             return
         }
         @Suppress("DEPRECATION")
         super.onBackPressed()
+    }
+
+    private fun openGallery() {
+        if (isRecording) {
+            Toast.makeText(this, "Stop recording before opening Gallery", Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopRtspPlayer()
+        galleryOverlay.visibility = View.VISIBLE
+        refreshGallery()
+    }
+
+    private fun closeGallery() {
+        stopGalleryPlayer()
+        galleryOverlay.visibility = View.GONE
+        if (previewEnabled && yiClient.isConnected) {
+            mainHandler.removeCallbacks(startRtspRunnable)
+            mainHandler.postDelayed(startRtspRunnable, 300)
+        }
+    }
+
+    private fun stopGalleryPlayer() {
+        try { galleryVideoView.stopPlayback() } catch (_: Exception) {}
+        galleryPlayerBox.visibility = View.GONE
+        galleryPlayerStatus.visibility = View.GONE
+        currentGalleryItem = null
+    }
+
+    private fun refreshGallery() {
+        galleryStatusText.text = "Loading http://192.168.42.1/DCIM/ ..."
+        galleryListContainer.removeAllViews()
+        galleryClient.listMedia { items, err ->
+            runOnUiThread {
+                if (err != null) {
+                    galleryStatusText.text = err
+                    return@runOnUiThread
+                }
+                galleryStatusText.text = "${items.size} items on microSD (tap to stream)"
+                renderGalleryItems(items)
+            }
+        }
+    }
+
+    private fun renderGalleryItems(items: List<YiMediaItem>) {
+        galleryListContainer.removeAllViews()
+        val dp = resources.displayMetrics.density
+        for (item in items) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_card_dark)
+                setPadding((14 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.bottomMargin = (8 * dp).toInt()
+                layoutParams = lp
+            }
+
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val title = TextView(this).apply {
+                text = item.name
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                typeface = android.graphics.Typeface.MONOSPACE
+            }
+            val sub = TextView(this).apply {
+                val tag = when {
+                    !item.isVideo -> "PHOTO"
+                    item.proxyUrl != null -> "VIDEO • FAST PROXY"
+                    else -> "VIDEO • FULL STREAM"
+                }
+                val sz = if (item.sizeText.isNotEmpty()) " • ${item.sizeText}" else ""
+                text = "${item.folder} • $tag$sz"
+                setTextColor(Color.parseColor("#9CA3AF"))
+                textSize = 10f
+                typeface = android.graphics.Typeface.MONOSPACE
+            }
+            infoCol.addView(title)
+            infoCol.addView(sub)
+            row.addView(infoCol)
+
+            if (item.isVideo) {
+                val btnPlay = TextView(this).apply {
+                    text = "PLAY"
+                    setTextColor(Color.parseColor("#6EE7B7"))
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setBackgroundResource(R.drawable.bg_card_btn)
+                    setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+                    setOnClickListener { streamGalleryVideo(item) }
+                }
+                row.addView(btnPlay)
+            }
+
+            val btnSave = TextView(this).apply {
+                text = "SAVE"
+                setTextColor(Color.parseColor("#93C5FD"))
+                textSize = 11f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setBackgroundResource(R.drawable.bg_card_btn)
+                setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginStart = (6 * dp).toInt()
+                layoutParams = lp
+                setOnClickListener { downloadGalleryItem(item) }
+            }
+            row.addView(btnSave)
+
+            if (item.isVideo) {
+                row.setOnClickListener { streamGalleryVideo(item) }
+            }
+            galleryListContainer.addView(row)
+        }
+    }
+
+    private fun streamGalleryVideo(item: YiMediaItem) {
+        currentGalleryItem = item
+        val streamUrl = item.proxyUrl ?: item.url
+        val modeLabel = if (item.proxyUrl != null) "PROXY" else "FULL"
+        galleryNowPlayingText.text = "${item.name} ($modeLabel)"
+        galleryPlayerBox.visibility = View.VISIBLE
+        galleryPlayerStatus.text = "Buffering ${item.name}..."
+        galleryPlayerStatus.visibility = View.VISIBLE
+        logDebug("GALLERY: streaming $streamUrl")
+
+        try {
+            galleryVideoView.stopPlayback()
+            galleryVideoView.setOnPreparedListener { mp ->
+                galleryPlayerStatus.visibility = View.GONE
+                mp.isLooping = false
+                galleryVideoView.start()
+            }
+            galleryVideoView.setOnErrorListener { _, what, extra ->
+                galleryPlayerStatus.text = "Stream err ($what/$extra) — try SAVE"
+                galleryPlayerStatus.visibility = View.VISIBLE
+                logDebug("GALLERY err: $what/$extra")
+                true
+            }
+            galleryVideoView.setVideoURI(Uri.parse(streamUrl))
+        } catch (e: Exception) {
+            galleryPlayerStatus.text = "Play err: ${e.message}"
+            galleryPlayerStatus.visibility = View.VISIBLE
+        }
+    }
+
+    private fun downloadGalleryItem(item: YiMediaItem) {
+        galleryStatusText.text = "Downloading ${item.name}..."
+        Toast.makeText(this, "Downloading ${item.name}...", Toast.LENGTH_SHORT).show()
+        galleryClient.downloadToPhone(
+            context = this,
+            item = item,
+            onProgress = { pct ->
+                runOnUiThread { galleryStatusText.text = "Downloading ${item.name}: $pct%" }
+            },
+            onDone = { ok, msg ->
+                runOnUiThread {
+                    galleryStatusText.text = msg
+                    logDebug("GALLERY: $msg")
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
     }
 
     private fun applyKeepScreenAwake() {
