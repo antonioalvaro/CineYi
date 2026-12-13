@@ -76,16 +76,41 @@
                 android:layout_height="match_parent"
                 android:layout_gravity="center" />
 
+            <ImageView
+                android:id="@+id/galleryThumbImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:contentDescription="Video Thumbnail"
+                android:scaleType="fitCenter"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnGalleryPlayOverlay"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_top_pill"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingHorizontal="22dp"
+                android:text="▶ PLAY"
+                android:textColor="#6EE7B7"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/galleryPlayerStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="10dp"
                 android:background="#AA000000"
                 android:fontFamily="monospace"
                 android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp"
-                android:text="Buffering HTTP stream..."
+                android:paddingVertical="5dp"
+                android:text="Loading thumbnail..."
                 android:textColor="#FFFFFF"
                 android:textSize="11sp"
                 android:visibility="gone" />

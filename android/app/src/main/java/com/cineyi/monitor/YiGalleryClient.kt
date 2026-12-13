@@ -5,9 +5,14 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStreamReader
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URL
 import java.util.Locale
 
@@ -25,6 +30,95 @@ data class YiMediaItem(
  * at http://192.168.42.1/DCIM/ without interrupting the port 7878 control session.
  */
 class YiGalleryClient(private val host: String = "192.168.42.1") {
+
+    @Volatile private var proxyServer: ServerSocket? = null
+    @Volatile private var proxyTargetUrl: String = ""
+
+    /**
+     * Starts a tiny 127.0.0.1 HTTP proxy inside our Wi-Fi-bound app process so Android's
+     * system mediaserver (VideoView) can stream 192.168.42.1 clips & .THM proxies as video/mp4
+     * without hitting mobile-data routing or octet-stream MIME rejections.
+     */
+    fun getLocalStreamUrl(remoteUrl: String): String {
+        proxyTargetUrl = remoteUrl
+        var srv = proxyServer
+        if (srv == null || srv.isClosed) {
+            srv = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+            proxyServer = srv
+            val localSrv = srv
+            Thread {
+                while (!localSrv.isClosed) {
+                    try {
+                        val client = localSrv.accept()
+                        Thread { handleProxyClient(client) }.start()
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+            }.start()
+        }
+        return "http://127.0.0.1:${srv.localPort}/clip.mp4?t=${System.currentTimeMillis()}"
+    }
+
+    fun stopProxy() {
+        try { proxyServer?.close() } catch (_: Exception) {}
+        proxyServer = null
+    }
+
+    private fun handleProxyClient(client: Socket) {
+        try {
+            client.use { sock ->
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                val reqLine = reader.readLine() ?: return
+                var rangeHeader: String? = null
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                    if (line.startsWith("Range:", ignoreCase = true)) {
+                        rangeHeader = line.substringAfter(":").trim()
+                    }
+                }
+                val target = proxyTargetUrl
+                if (target.isEmpty()) return
+
+                val conn = (URL(target).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 15000
+                    requestMethod = if (reqLine.startsWith("HEAD")) "HEAD" else "GET"
+                    if (rangeHeader != null) setRequestProperty("Range", rangeHeader)
+                }
+                try {
+                    val code = conn.responseCode
+                    val statusText = if (code == 206) "Partial Content" else "OK"
+                    val contentLen = conn.contentLengthLong
+                    val contentRange = conn.getHeaderField("Content-Range")
+                    val out = sock.getOutputStream()
+                    val hdr = StringBuilder()
+                        .append("HTTP/1.1 $code $statusText\r\n")
+                        .append("Content-Type: video/mp4\r\n")
+                        .append("Accept-Ranges: bytes\r\n")
+                        .append("Connection: close\r\n")
+                    if (contentLen >= 0L) hdr.append("Content-Length: $contentLen\r\n")
+                    if (contentRange != null) hdr.append("Content-Range: $contentRange\r\n")
+                    hdr.append("\r\n")
+                    out.write(hdr.toString().toByteArray(Charsets.US_ASCII))
+                    if (!reqLine.startsWith("HEAD")) {
+                        val buf = ByteArray(64 * 1024)
+                        conn.inputStream.use { inp ->
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    out.flush()
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        } catch (_: Exception) {}
+    }
 
     fun listMedia(onResult: (List<YiMediaItem>, String?) -> Unit) {
         Thread {

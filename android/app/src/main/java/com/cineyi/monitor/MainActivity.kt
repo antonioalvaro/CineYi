@@ -164,6 +164,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var btnGalleryRefresh: TextView
     private lateinit var galleryPlayerBox: LinearLayout
     private lateinit var galleryVideoView: VideoView
+    private lateinit var galleryThumbImage: ImageView
+    private lateinit var btnGalleryPlayOverlay: TextView
     private lateinit var galleryPlayerStatus: TextView
     private lateinit var galleryNowPlayingText: TextView
     private lateinit var btnGalleryDownloadCurrent: TextView
@@ -406,6 +408,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnGalleryRefresh = findViewById(R.id.btnGalleryRefresh)
         galleryPlayerBox = findViewById(R.id.galleryPlayerBox)
         galleryVideoView = findViewById(R.id.galleryVideoView)
+        galleryThumbImage = findViewById(R.id.galleryThumbImage)
+        btnGalleryPlayOverlay = findViewById(R.id.btnGalleryPlayOverlay)
         galleryPlayerStatus = findViewById(R.id.galleryPlayerStatus)
         galleryNowPlayingText = findViewById(R.id.galleryNowPlayingText)
         btnGalleryDownloadCurrent = findViewById(R.id.btnGalleryDownloadCurrent)
@@ -568,6 +572,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnGalleryBack.setOnClickListener { closeGallery() }
         btnGalleryRefresh.setOnClickListener { refreshGallery() }
         btnGalleryClosePlayer.setOnClickListener { stopGalleryPlayer() }
+        btnGalleryPlayOverlay.setOnClickListener {
+            currentGalleryItem?.let { streamGalleryVideo(it) }
+        }
         btnGalleryDownloadCurrent.setOnClickListener {
             currentGalleryItem?.let { downloadGalleryItem(it) }
         }
@@ -673,6 +680,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun stopGalleryPlayer() {
         try { galleryVideoView.stopPlayback() } catch (_: Exception) {}
         galleryPlayerBox.visibility = View.GONE
+        galleryThumbImage.setImageBitmap(null)
+        galleryThumbImage.visibility = View.GONE
+        btnGalleryPlayOverlay.visibility = View.GONE
         galleryPlayerStatus.visibility = View.GONE
         currentGalleryItem = null
     }
@@ -766,10 +776,49 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             row.addView(btnSave)
 
             if (item.isVideo) {
-                row.setOnClickListener { streamGalleryVideo(item) }
+                row.setOnClickListener { showGalleryThumbnail(item) }
             }
             galleryListContainer.addView(row)
         }
+    }
+
+    private fun showGalleryThumbnail(item: YiMediaItem) {
+        currentGalleryItem = item
+        val streamUrl = item.proxyUrl ?: item.url
+        val modeLabel = if (item.proxyUrl != null) "PROXY" else "FULL"
+        galleryNowPlayingText.text = "${item.name} ($modeLabel)"
+        galleryPlayerBox.visibility = View.VISIBLE
+        try { galleryVideoView.stopPlayback() } catch (_: Exception) {}
+        galleryVideoView.visibility = View.INVISIBLE
+        galleryThumbImage.setImageBitmap(null)
+        galleryThumbImage.visibility = View.VISIBLE
+        btnGalleryPlayOverlay.visibility = View.VISIBLE
+        galleryPlayerStatus.text = "Loading thumbnail..."
+        galleryPlayerStatus.visibility = View.VISIBLE
+
+        val localUrl = galleryClient.getLocalStreamUrl(streamUrl)
+        Thread {
+            var bmp: android.graphics.Bitmap? = null
+            val mmr = android.media.MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(localUrl, HashMap<String, String>())
+                bmp = mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } catch (_: Exception) {
+            } finally {
+                try { mmr.release() } catch (_: Exception) {}
+            }
+            runOnUiThread {
+                if (currentGalleryItem?.url == item.url) {
+                    galleryPlayerStatus.visibility = View.GONE
+                    if (bmp != null) {
+                        galleryThumbImage.setImageBitmap(bmp)
+                    } else {
+                        galleryPlayerStatus.text = "Tap ▶ PLAY to stream"
+                        galleryPlayerStatus.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun streamGalleryVideo(item: YiMediaItem) {
@@ -778,6 +827,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val modeLabel = if (item.proxyUrl != null) "PROXY" else "FULL"
         galleryNowPlayingText.text = "${item.name} ($modeLabel)"
         galleryPlayerBox.visibility = View.VISIBLE
+        galleryThumbImage.visibility = View.GONE
+        btnGalleryPlayOverlay.visibility = View.GONE
+        galleryVideoView.visibility = View.VISIBLE
         galleryPlayerStatus.text = "Buffering ${item.name}..."
         galleryPlayerStatus.visibility = View.VISIBLE
         logDebug("GALLERY: streaming $streamUrl")
@@ -795,7 +847,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 logDebug("GALLERY err: $what/$extra")
                 true
             }
-            galleryVideoView.setVideoURI(Uri.parse(streamUrl))
+            galleryVideoView.setVideoURI(Uri.parse(galleryClient.getLocalStreamUrl(streamUrl)))
         } catch (e: Exception) {
             galleryPlayerStatus.text = "Play err: ${e.message}"
             galleryPlayerStatus.visibility = View.VISIBLE
@@ -1864,6 +1916,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         try { wifiLock?.release() } catch (_: Exception) {}
         wifiLock = null
         yiClient.disconnect()
+        galleryClient.stopProxy()
         wavRecorder.stop()
         rtspPlayer.stop()
         glMonitorView.releaseSurface()
