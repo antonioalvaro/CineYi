@@ -270,23 +270,28 @@ const ccCave = [];
 }
 const bCcToCave = bInsn(0x2417f0, CC_CAVE_ADDR, 0xe);
 
-// --- 5. Per-Resolution GOP Cave @ 0x245dc0 (hooked from 0x13f2d4) ---
-// At 0x13f2d4: r0, r1 (after strh), r3 (after strh), CPSR are all dead!
-// [fp, #-0x160] = pVideoResInfo; [pRes + 4] = uint16 EncodeWidth.
-//   EncodeWidth >= 3840 (4K)          -> GopN = 12 (Long-GOP, M=1 zero B-frames)
-//   1920 <= EncodeWidth < 3840 (2.7K) -> GopN = 1  (All-I!)
-//   EncodeWidth < 1920 (HD Standby VF)-> GopN = 8  (Short-GOP HEVC, 3x sharper VF!)
+// --- 5. Dynamic Quality-Based GOP Cave @ 0x245dc0 (hooked from 0x13f2d4) ---
+// Reads EncodeWidth ([pRes + 4]) AND VideoQuality (0x01ef7680: 0=High, 1=Med, 2=Low):
+//   EncodeWidth < 1920 (Standby VF) -> GopN = 8  (Short-GOP HEVC)
+//   VideoQuality == 0 (High)        -> GopN = 1  (All-I!)
+//   VideoQuality != 0 (Med / Low)   -> GopN = 12 (Long-GOP / Lite!)
 const gopCave = [];
 {
   const emit = w => gopCave.push(w >>> 0);
   const pc = () => GOP_CAVE_ADDR + gopCave.length * 4;
   emit(0xe51b0160);                      // ldr   r0, [fp, #-0x160]
   emit(0xe1d000b4);                      // ldrh  r0, [r0, #4]      (EncodeWidth)
-  emit(0xe3a01001);                      // mov   r1, #1            (default: 2.7K/1080p All-I)
-  emit(0xe3500c0f);                      // cmp   r0, #0x0f00       (3840)
-  emit(0x23a0100c);                      // movhs r1, #12           (4K: Long-GOP N=12)
-  emit(0xe3500d1e);                      // cmp   r0, #0x0780       (1920 = 0x1e ror 26)
-  emit(0x33a01008);                      // movlo r1, #8            (Standby VF <1920: Short-GOP N=8)
+  emit(0xe3500d1e);                      // cmp   r0, #0x0780       (1920)
+  emit(0x33a01008);                      // movlo r1, #8            (Standby VF < 1920)
+  const bloStoreIdx = gopCave.length; emit(0); // blo store_gop
+  emit(movw(0, 0x7680));                 // r0 = 0x01ef7680 (&VideoQuality)
+  emit(movt(0, 0x01ef));
+  emit(ldrImm(0, 0, 0));                 // r0 = VideoQuality (0=High, 1=Med, 2=Low)
+  emit(cmpImm(0, 0));
+  emit(0x03a01001);                      // moveq r1, #1            (High -> All-I!)
+  emit(0x13a0100c);                      // movne r1, #12           (Med/Low -> Long-GOP!)
+  const storePc = pc();
+  gopCave[bloStoreIdx] = bInsn(GOP_CAVE_ADDR + bloStoreIdx * 4, storePc, 0x3); // blo
   emit(0xe1c310b0);                      // strh  r1, [r3, #0]      (store GopN)
   emit(bInsn(pc(), 0x13f2d8, 0xe));      // b 0x13f2d8
   console.log(`GOP cave: ${gopCave.length} words, ends @ ${hex(pc())} (limit ${hex(HLG_LUT_ADDR)})`);
@@ -346,7 +351,7 @@ lines.push("writel 0x00acba5c 0x03c00500"); // PAL  4:3 24p VF -> 1280x960
 lines.push("writel 0x00ac3194 0x02d00500"); // NTSC 16:9 24p VF -> 1280x720
 lines.push("writel 0x00acba2c 0x02d00500"); // PAL  16:9 24p VF -> 1280x720
 
-// True 24.000 fps (IMX377 VMAX & video resolution tables)
+// True Integer FPS across ALL resolutions (Tick 1001 -> 1000 = 0x3e8) + Full 4000x3008 & 2.7K 4:3 -> 24.000fps!
 lines.push("writel 0x0072b150 0x00001577");
 lines.push("writel 0x0072b160 0x000003e8");
 lines.push("writel 0x0072b650 0x000029da");
@@ -355,20 +360,48 @@ lines.push("writel 0x0072b6a0 0x00002c64");
 lines.push("writel 0x0072b6b0 0x000003e8");
 lines.push("writel 0x0072b6f0 0x00000f06");
 lines.push("writel 0x0072b700 0x000003e8");
-for (const a of [
-  0x00ac2b0c, 0x00ac2bfc, 0x00ac2d04, 0x00ac30c4,
-  0x00acb3a4, 0x00acb494, 0x00acb59c, 0x00acb95c
-]) lines.push(`writel ${hex(a)} 0x000003e8`);
-
-// Bitrates: 4K = 190.0 Mbps (0x433e0000), 2.7K / 1080p = 175.0 Mbps (0x432f0000)
-for (const a of [0x00ab9c84, 0x00ab9cb4, 0x00ab9ce4, 0x00ab9da4]) {
-  lines.push(`writel ${hex(a)} 0x433e0000`);
+// ResID 6 (4000x3008 4:3) & ResID 14 (2720x2032 4:3): TimeScale 30000 -> 24000 (0x5dc0) for true 24.000fps!
+for (const id of [6, 14]) {
+  lines.push(`writel ${hex(0x00ac2aec + id * 0x18 + 12)} 0x00005dc0`); // NTSC TimeScale = 24000
+  lines.push(`writel ${hex(0x00acb384 + id * 0x18 + 12)} 0x00005dc0`); // PAL  TimeScale = 24000
 }
-for (const a of [
-  0x00ab9e34, 0x00ab9e64, 0x00ab9e94, 0x00ab9ec4, 0x00ab9ef4, 0x00ab9f24, 0x00ab9f54,
-  0x00aba044, 0x00aba074, 0x00aba0a4, 0x00aba0d4, 0x00aba104
-]) {
-  lines.push(`writel ${hex(a)} 0x432f0000`);
+// Set Tick = 1000 (0x3e8) on all active video ResIDs (true 24/30/48/60/120/240.000fps!)
+for (const id of [0, 1, 2, 3, 4, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 26, 29, 30, 61, 62, 75, 76, 78]) {
+  lines.push(`writel ${hex(0x00ac2aec + id * 0x18 + 8)} 0x000003e8`);
+  lines.push(`writel ${hex(0x00acb384 + id * 0x18 + 8)} 0x000003e8`);
+}
+
+// Custom Bitrates per CSV: High (All-I) & Med (Long-GOP) = full Mbps, Low (Lite) = custom Lite Mbps
+function floatHex(f) {
+  const b = Buffer.alloc(4);
+  b.writeFloatLE(f, 0);
+  return hex(b.readUInt32LE(0));
+}
+const bitrateSpec = [
+  // [ResIDs, highMedMbps, liteMbps]
+  [[6],      190, 100], // 4000x3008 4:3 Full 24fps
+  [[2, 3],   190, 100], // 4K 48p / 60p
+  [[0, 1],   190,  90], // 4K 30p / 24p
+  [[9, 12],  175,  90], // 2.7K 16:9 60p / 48p
+  [[10, 11, 14], 175, 75], // 2.7K 16:9 30p/24p & 2.7K 4:3 24p
+  [[20, 23], 100,  75], // 1440P 4:3 60p / 48p
+  [[21],     100,  50], // 1440P 4:3 30p
+  [[22],     175,  50], // 1440P 4:3 24p (remapped 2.7K OG 24p)
+  [[75, 76], 190, 100], // 1080P 120p
+  [[24, 26], 100,  50], // 1080P 60p
+  [[61, 29, 30], 75, 50], // 1080P 48p / 30p
+  [[62],     175,  50], // 1080P 24p
+  [[78],     190,  90], // 720P 240p
+];
+for (const [ids, hm, lo] of bitrateSpec) {
+  const hmHex = floatHex(hm);
+  const loHex = floatHex(lo);
+  for (const id of ids) {
+    const base = 0x00ab9c84 + id * 0x30;
+    lines.push(`writel ${hex(base + 0x00)} ${hmHex}`); // High (All-I)
+    lines.push(`writel ${hex(base + 0x10)} ${hmHex}`); // Medium (Long-GOP)
+    lines.push(`writel ${hex(base + 0x20)} ${loHex}`); // Low (Lite Long-GOP)
+  }
 }
 // Standby HEVC VF Bitrates (ResID 70..73, High/Med/Low): 1.0 Mbps -> 6.0 Mbps (0x40c00000)
 for (const a of [
