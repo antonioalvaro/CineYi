@@ -57,7 +57,7 @@ class YiGalleryClient(private val host: String = "192.168.42.1") {
                         if (href.startsWith("?") || href.startsWith("/") || href == "../" || href.endsWith("/")) continue
                         val name = href.substringAfterLast('/')
                         val upper = name.uppercase(Locale.US)
-                        if (upper.endsWith(".MP4") || upper.endsWith(".JPG") || upper.endsWith(".JPEG")) {
+                        if (upper.endsWith(".MP4") || upper.endsWith(".THM") || upper.endsWith(".JPG") || upper.endsWith(".JPEG")) {
                             val tail = m.groupValues[3].trim()
                             val sizeMatch = Regex("""(\d+(?:\.\d+)?\s*[KMG]?B?)\s*$""", RegexOption.IGNORE_CASE).find(tail)
                             val sizeStr = sizeMatch?.groupValues?.get(1)?.trim() ?: ""
@@ -65,19 +65,19 @@ class YiGalleryClient(private val host: String = "192.168.42.1") {
                         }
                     }
 
-                    // Pair _thm.mp4 proxies with their main .MP4 clips so users can stream smoothly!
+                    // Pair _thm.mp4 AND .THM proxies with their main .MP4 clips for instant Wi-Fi playback!
                     val proxyMap = HashMap<String, String>()
                     for ((name, url, _) in rawFiles) {
                         val lower = name.lowercase(Locale.US)
-                        if (lower.endsWith("_thm.mp4")) {
-                            val base = lower.removeSuffix("_thm.mp4")
-                            proxyMap[base] = url
+                        when {
+                            lower.endsWith("_thm.mp4") -> proxyMap[lower.removeSuffix("_thm.mp4")] = url
+                            lower.endsWith(".thm") -> proxyMap[lower.removeSuffix(".thm")] = url
                         }
                     }
 
                     for ((name, url, sizeStr) in rawFiles) {
                         val lower = name.lowercase(Locale.US)
-                        if (lower.endsWith("_thm.mp4")) continue
+                        if (lower.endsWith("_thm.mp4") || lower.endsWith(".thm")) continue
                         val isVideo = lower.endsWith(".mp4")
                         val base = lower.removeSuffix(".mp4")
                         items.add(
