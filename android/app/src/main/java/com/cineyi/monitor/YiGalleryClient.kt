@@ -21,6 +21,7 @@ data class YiMediaItem(
     val folder: String,
     val url: String,
     val proxyUrl: String?,
+    val thumbUrl: String?,
     val sizeText: String,
     val isVideo: Boolean
 )
@@ -159,13 +160,14 @@ class YiGalleryClient(private val host: String = "192.168.42.1") {
                         }
                     }
 
-                    // Pair _thm.mp4 AND .THM proxies with their main .MP4 clips for instant Wi-Fi playback!
+                    // Pair _thm.mp4 (video proxy) and .THM (JPEG thumbnail) with their main .MP4 clips!
                     val proxyMap = HashMap<String, String>()
+                    val thumbMap = HashMap<String, String>()
                     for ((name, url, _) in rawFiles) {
                         val lower = name.lowercase(Locale.US)
                         when {
                             lower.endsWith("_thm.mp4") -> proxyMap[lower.removeSuffix("_thm.mp4")] = url
-                            lower.endsWith(".thm") -> proxyMap[lower.removeSuffix(".thm")] = url
+                            lower.endsWith(".thm") -> thumbMap[lower.removeSuffix(".thm")] = url
                         }
                     }
 
@@ -180,6 +182,7 @@ class YiGalleryClient(private val host: String = "192.168.42.1") {
                                 folder = folder,
                                 url = url,
                                 proxyUrl = if (isVideo) proxyMap[base] else null,
+                                thumbUrl = if (isVideo) thumbMap[base] else null,
                                 sizeText = sizeStr,
                                 isVideo = isVideo
                             )

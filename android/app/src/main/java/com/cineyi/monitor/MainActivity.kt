@@ -799,13 +799,32 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val localUrl = galleryClient.getLocalStreamUrl(streamUrl)
         Thread {
             var bmp: android.graphics.Bitmap? = null
-            val mmr = android.media.MediaMetadataRetriever()
-            try {
-                mmr.setDataSource(localUrl, HashMap<String, String>())
-                bmp = mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            } catch (_: Exception) {
-            } finally {
-                try { mmr.release() } catch (_: Exception) {}
+            // 1. Fast path: if Yi saved a .THM JPEG thumbnail, decode it directly (<20ms!)
+            if (item.thumbUrl != null) {
+                try {
+                    val conn = (java.net.URL(item.thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 4000
+                        readTimeout = 6000
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            bmp = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: Exception) {}
+            }
+            // 2. Fallback: extract first keyframe from video stream
+            if (bmp == null) {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(localUrl, HashMap<String, String>())
+                    bmp = mmr.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } catch (_: Exception) {
+                } finally {
+                    try { mmr.release() } catch (_: Exception) {}
+                }
             }
             runOnUiThread {
                 if (currentGalleryItem?.url == item.url) {
