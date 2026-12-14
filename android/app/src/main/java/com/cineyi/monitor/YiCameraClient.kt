@@ -25,16 +25,29 @@ data class VideoPreset(
 )
 
 val CINEYI_PRESETS = listOf(
-    VideoPreset("2.7K 4:3 24p", "1920x1440 24P 4:3", true, 24),
-    VideoPreset("2.7K 4:3 30p", "2720x2032 30P 4:3", true, 30),
+    VideoPreset("2.7K 4:3 24fps", "1920x1440 24P 4:3", true, 24),
+    VideoPreset("Full 24fps (4000×3008)", "4000x3008 30P 4:3", true, 24),
+    VideoPreset("2.7K 4:3 24fps (OG)", "2720x2032 30P 4:3", true, 24),
+    VideoPreset("4K 16:9 24p", "3840x2160 24P 16:9", false, 24),
+    VideoPreset("4K 16:9 30p", "3840x2160 30P 16:9", false, 30),
+    VideoPreset("4K 16:9 48p", "3840x2160 48P 16:9", false, 48),
+    VideoPreset("4K 16:9 60p", "3840x2160 60P 16:9", false, 60),
     VideoPreset("2.7K 16:9 24p", "2720x1520 24P 16:9", false, 24),
+    VideoPreset("2.7K 16:9 30p", "2720x1520 30P 16:9", false, 30),
     VideoPreset("2.7K 16:9 48p", "2720x1520 48P 16:9", false, 48),
     VideoPreset("2.7K 16:9 60p", "2720x1520 60P 16:9", false, 60),
-    VideoPreset("4K 16:9 24p", "3840x2160 24P 16:9", false, 24),
+    VideoPreset("1440P 4:3 30p", "1920x1440 30P 4:3", true, 30),
+    VideoPreset("1440P 4:3 48p", "1920x1440 48P 4:3", true, 48),
+    VideoPreset("1440P 4:3 60p", "1920x1440 60P 4:3", true, 60),
     VideoPreset("1080p 24p", "1920x1080 24P 16:9", false, 24),
+    VideoPreset("1080p 30p", "1920x1080 30P 16:9", false, 30),
     VideoPreset("1080p 48p", "1920x1080 48P 16:9", false, 48),
     VideoPreset("1080p 60p", "1920x1080 60P 16:9", false, 60),
+    VideoPreset("1080p 120p", "1920x1080 120P 16:9", false, 120),
+    VideoPreset("720p 240p", "1280x720 240P 16:9", false, 240),
 )
+
+val YI_QUALITY_OPTIONS = listOf("S.Fine", "Fine", "Normal") // ALL-I / GOP / Lite
 
 enum class ShutterAngle(val label: String) {
     AUTO("AUTO"),
@@ -96,6 +109,7 @@ class YiCameraClient(
         fun onRecordingChanged(recording: Boolean)
         fun onResolutionUpdated(yiValue: String)
         fun onColorProfileUpdated(isHlg: Boolean)
+        fun onQualityUpdated(quality: String)
         fun onMicLevelUpdated(micLevel: String)
         fun onFirmwareUpdated(swVersion: String, supported: Boolean)
         fun onExposureUpdated(shutter: String, iso: String, wb: String, ev: String)
@@ -461,6 +475,7 @@ class YiCameraClient(
                         var ev = "0"
                         var appStatus = ""
                         var flatColor = "flat"
+                        var quality = "S.Fine"
                         var micLevel = "high"
                         var fw = ""
                         for (i in 0 until arr.length()) {
@@ -472,6 +487,7 @@ class YiCameraClient(
                             if (item.has("iq_video_ev")) ev = item.optString("iq_video_ev")
                             if (item.has("app_status")) appStatus = item.optString("app_status")
                             if (item.has("video_flat_color")) flatColor = item.optString("video_flat_color")
+                            if (item.has("video_quality")) quality = item.optString("video_quality")
                             if (item.has("mic_level")) micLevel = item.optString("mic_level")
                             if (item.has("sw_version")) fw = item.optString("sw_version")
                             if (item.has("video_standard")) isPalStandard = item.optString("video_standard").equals("PAL", ignoreCase = true)
@@ -485,6 +501,7 @@ class YiCameraClient(
                             listener?.onResolutionUpdated(res)
                         }
                         listener?.onColorProfileUpdated(flatColor.equals("yi", ignoreCase = true))
+                        listener?.onQualityUpdated(quality)
                         listener?.onMicLevelUpdated(micLevel)
                         listener?.onExposureUpdated(shutter, iso, wb, ev)
 

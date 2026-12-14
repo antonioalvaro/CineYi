@@ -352,8 +352,9 @@
 
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#242424" />
 
-                <!-- Codec Readout -->
+                <!-- Codec / Quality Tier (ALL-I / GOP / Lite) -->
                 <LinearLayout
+                    android:id="@+id/rowSettingsCodec"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:gravity="center_vertical"
@@ -365,7 +366,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:fontFamily="sans-serif-medium"
-                        android:text="Codec"
+                        android:text="Codec (ALL-I / GOP / Lite)"
                         android:textColor="#FFFFFF"
                         android:textSize="14sp" />
 
@@ -374,9 +375,17 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
-                        android:text="H.265 10-Bit 175Mbps ALL-I"
-                        android:textColor="#9CA3AF"
+                        android:text="ALL-I • 10-Bit 175Mbps"
+                        android:textColor="#93C5FD"
                         android:textSize="11sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="›"
+                        android:textColor="#6B7280"
+                        android:textSize="18sp" />
                 </LinearLayout>
             </LinearLayout>
 

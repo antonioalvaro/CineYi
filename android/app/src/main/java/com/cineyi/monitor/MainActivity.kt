@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var pStateBadge: TextView
     private lateinit var pResChip: TextView
     private lateinit var pProfileChip: TextView
+    private lateinit var pQualityChip: TextView
     private lateinit var pClipsChip: TextView
     private lateinit var pPreviewBox: FrameLayout
     private lateinit var pPreviewTimecode: TextView
@@ -141,6 +142,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var valSettingsColorProfile: TextView
     private lateinit var rowSettingsMic: LinearLayout
     private lateinit var valSettingsMic: TextView
+    private lateinit var rowSettingsCodec: LinearLayout
     private lateinit var valSettingsCodec: TextView
     private lateinit var switchLiveFeed: SwitchCompat
     private lateinit var rowSettingsGuides: LinearLayout
@@ -193,6 +195,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private var isRecording = false
     private var isHlgProfile = false
+    private var currentQuality = "S.Fine" // S.Fine=ALL-I, Fine=GOP, Normal=Lite
     private var currentMicLevel = "high"
     private var wavRecEnabled = false
     private var previewEnabled = false
@@ -320,6 +323,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pStateBadge = findViewById(R.id.pStateBadge)
         pResChip = findViewById(R.id.pResChip)
         pProfileChip = findViewById(R.id.pProfileChip)
+        pQualityChip = findViewById(R.id.pQualityChip)
         pClipsChip = findViewById(R.id.pClipsChip)
         pPreviewBox = findViewById(R.id.pPreviewBox)
         pPreviewTimecode = findViewById(R.id.pPreviewTimecode)
@@ -390,6 +394,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsColorProfile = findViewById(R.id.valSettingsColorProfile)
         rowSettingsMic = findViewById(R.id.rowSettingsMic)
         valSettingsMic = findViewById(R.id.valSettingsMic)
+        rowSettingsCodec = findViewById(R.id.rowSettingsCodec)
         valSettingsCodec = findViewById(R.id.valSettingsCodec)
         switchLiveFeed = findViewById(R.id.switchLiveFeed)
         rowSettingsGuides = findViewById(R.id.rowSettingsGuides)
@@ -490,6 +495,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pProfileChip.setOnClickListener(profileClick)
         btnColorProfile.setOnClickListener(profileClick)
         rowSettingsColorProfile.setOnClickListener(profileClick)
+
+        val qualityClick = View.OnClickListener {
+            if (isRecording) Toast.makeText(this, "Stop recording to change codec tier", Toast.LENGTH_SHORT).show()
+            else cycleVideoQuality()
+        }
+        pQualityChip.setOnClickListener(qualityClick)
+        rowSettingsCodec.setOnClickListener(qualityClick)
 
         val micClick = View.OnClickListener { cycleMicLevel() }
         pBtnMic.setOnClickListener(micClick)
@@ -919,13 +931,17 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         clipCountText.text = "CLIPS\n$clips"
         remoteClipsChip.text = "CLIPS: $clips"
 
-        // Color profile
-        val profShort = if (isHlgProfile) "HLG" else "LOG"
+        // Color profile (ALog / HLG 2020)
+        val profShort = if (isHlgProfile) "HLG 2020" else "ALog"
         val profColor = if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A")
         pProfileChip.text = profShort
         pProfileChip.setTextColor(profColor)
         btnColorProfile.text = profShort
         btnColorProfile.setTextColor(profColor)
+
+        // Video Quality / Codec Tier (ALL-I / GOP / Lite)
+        val qLabel = qualityTierLabel(currentQuality)
+        pQualityChip.text = qLabel
 
         // Mic
         val micShort = when (currentMicLevel.lowercase()) {
@@ -1016,14 +1032,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         switchStartPreview.isChecked = prefs.getBoolean("start_with_preview", false)
         valSettingsResolution.text = resolutionGroupName(currentPreset)
         valSettingsFramerate.text = "${currentPreset.fps}fps"
-        valSettingsColorProfile.text = if (isHlgProfile) "HLG / Rec.2020" else "Apple Log / Rec.2020"
+        valSettingsColorProfile.text = if (isHlgProfile) "HLG 2020 (Rec.2020)" else "ALog (Apple Log)"
         valSettingsColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
         valSettingsMic.text = currentMicLevel.uppercase()
-        valSettingsCodec.text = if (currentPreset.label.startsWith("4K")) {
-            "H.265 10-Bit 190Mbps Long-GOP"
-        } else {
-            "H.265 10-Bit 175Mbps ALL-I"
-        }
+        valSettingsCodec.text = "${qualityTierLabel(currentQuality)} • H.265 10-Bit"
         switchLiveFeed.isChecked = previewEnabled
         valSettingsGuides.text = cropOverlay.frameMask.label.replace("\n", " ")
         switchFalseColor.isChecked = falseColorEnabled
@@ -1065,6 +1077,19 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         glMonitorView.falseColorEnabled = enabled
         cropOverlay.showFalseColorLegend = enabled
         syncAllUi()
+    }
+
+    private fun qualityTierLabel(q: String): String = when (q.lowercase()) {
+        "s.fine" -> "ALL-I"
+        "fine" -> "GOP"
+        else -> "Lite"
+    }
+
+    private fun cycleVideoQuality() {
+        val idx = YI_QUALITY_OPTIONS.indexOfFirst { it.equals(currentQuality, ignoreCase = true) }.coerceAtLeast(0)
+        currentQuality = YI_QUALITY_OPTIONS[(idx + 1) % YI_QUALITY_OPTIONS.size]
+        syncAllUi()
+        yiClient.setSetting("video_quality", currentQuality)
     }
 
     private fun toggleColorProfile() {
@@ -1517,9 +1542,12 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     }
 
     private fun resolutionGroupName(preset: VideoPreset): String = when {
-        preset.isOpenGate43 -> "2.7K Open Gate (4:3)"
-        preset.label.startsWith("2.7K") -> "2.7K (16:9)"
+        preset.yiValue.startsWith("4000x3008") -> "Full (4000×3008 4:3)"
+        preset.isOpenGate43 && preset.label.startsWith("2.7K") -> "2.7K 4:3 Open Gate"
+        preset.isOpenGate43 -> "1440P 4:3 Open Gate"
         preset.label.startsWith("4K") -> "4K (16:9)"
+        preset.label.startsWith("2.7K") -> "2.7K (16:9)"
+        preset.label.startsWith("720p") -> "720p (16:9)"
         else -> "1080p (16:9)"
     }
 
@@ -1902,6 +1930,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     override fun onColorProfileUpdated(isHlg: Boolean) {
         runOnUiThread {
             isHlgProfile = isHlg
+            syncAllUi()
+        }
+    }
+
+    override fun onQualityUpdated(quality: String) {
+        runOnUiThread {
+            currentQuality = quality
             syncAllUi()
         }
     }
