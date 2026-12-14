@@ -51,7 +51,9 @@ const CC_DATA_ADDR   = 0x245d80; // 14 words ([12]=stock Flat marker, [13]=isHLG
 const MODE_FLAG_ADDR = 0x245db4; // 0 = Flat (Apple Log), 1 = Yi Color (HLG)
 const GOP_CAVE_ADDR  = 0x245dc0; // 7 words (4K -> N=12 Long-GOP, 2.7K/1080p -> N=1 All-I)
 const HLG_LUT_ADDR   = 0x245e00; // 128 words (ITU-R BT.2100 HLG 12-bit LUT)
-const CS_CAVE_ADDR   = 0x246000; // 22 words (Highlight Chroma Roll-Off, Apple Log only)
+const CS_CAVE_ADDR    = 0x246000; // 22 words (Highlight Chroma Roll-Off, Apple Log only)
+const DZOOM_FLAG_ADDR = 0x24605c; // 0 = 1x wide, 1 = 4x (1:1 focus punch-in)
+const DZOOM_CAVE_ADDR = 0x246060; // Double-tap LCD -> 4x/1x hardware dzoom toggle!
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -334,6 +336,44 @@ const csCave = [];
 }
 const bCsToCave = bInsn(0x241ae0, CS_CAVE_ADDR, 0xe);
 
+// --- 6b. Double-Tap LCD 1:1 Focus Punch-In Cave @ 0x246060 (hooked at 0x52e8c) ---
+// Toggles AmbaDSP_ImgSetDzoomInfo (0x251ae8) between 4x (0x00040000) and 1x (0x00010000)!
+const dzoomCave = [];
+{
+  const emit = w => dzoomCave.push(w >>> 0);
+  const pc = () => DZOOM_CAVE_ADDR + dzoomCave.length * 4;
+  emit(0xe92d401f);                        // push {r0-r4, lr}
+  emit(0xe24dd020);                        // sub  sp, sp, #32  (16B pMode @ sp+0, 16B pDzoom @ sp+16)
+  emit(movw(4, DZOOM_FLAG_ADDR & 0xffff)); // r4 = 0x24605c
+  emit(movt(4, DZOOM_FLAG_ADDR >>> 16));
+  emit(ldrImm(2, 4, 0));                   // r2 = flag (0 or 1)
+  emit(0xe2222001);                        // eor  r2, r2, #1   (toggle!)
+  emit(strImm(2, 4, 0));                   // save flag
+  emit(0xe3520000);                        // cmp  r2, #0
+  emit(0x03a03801);                        // moveq r3, #0x00010000 (1x wide)
+  emit(0x13a03804);                        // movne r3, #0x00040000 (4x 1:1 focus!)
+  emit(0xe3a02000);                        // mov  r2, #0
+  // pMode = {0, 0, 0, 0} @ sp+0..sp+12
+  emit(0xe58d2000);                        // str  r2, [sp, #0]
+  emit(0xe58d2004);                        // str  r2, [sp, #4]
+  emit(0xe58d2008);                        // str  r2, [sp, #8]
+  emit(0xe58d200c);                        // str  r2, [sp, #12]
+  // pDzoomInfo = {ZoomX, ZoomY, 0, 0} @ sp+16..sp+28
+  emit(0xe58d3010);                        // str  r3, [sp, #16] (ZoomX)
+  emit(0xe58d3014);                        // str  r3, [sp, #20] (ZoomY)
+  emit(0xe58d2018);                        // str  r2, [sp, #24] (ShiftX = 0)
+  emit(0xe58d201c);                        // str  r2, [sp, #28] (ShiftY = 0)
+  emit(0xe1a0000d);                        // mov  r0, sp        (pMode)
+  emit(0xe28d1010);                        // add  r1, sp, #16   (pDzoomInfo)
+  // BL 0x251ae8 (AmbaDSP_ImgSetDzoomInfo)
+  emit((0xeb000000 | (((0x251ae8 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0);
+  emit(0xe28dd020);                        // add  sp, sp, #32
+  emit(0xe8bd801f);                        // pop  {r0-r4, pc}
+  console.log(`Dzoom cave: ${dzoomCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("Dzoom cave overflow!");
+}
+const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x52e8c + 8)) >> 2) & 0x00ffffff)) >>> 0;
+
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
 
@@ -458,6 +498,11 @@ lines.push(`writel 0x002417f0 ${hex(bCcToCave)}`);
 // Highlight Chroma Roll-Off cave + hook (Apple Log only)
 csCave.forEach((w, i) => lines.push(`writel ${hex(CS_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
+
+// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x52e8c
+lines.push(`writel ${hex(DZOOM_FLAG_ADDR)} 0x00000000`);
+dzoomCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x00052e8c ${hex(blTouchToDzoom)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
