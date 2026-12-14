@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var pBtnFc: TextView
     private lateinit var pBtnWav: TextView
     private lateinit var pBtnMic: TextView
+    private lateinit var pBtnFocusZoom: TextView
     private lateinit var pCardShutter: LinearLayout
     private lateinit var pCardIso: LinearLayout
     private lateinit var pCardWb: LinearLayout
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var btnDesqueeze: TextView
     private lateinit var btnLook: TextView
     private lateinit var btnFalseColor: TextView
+    private lateinit var btnFocusZoom: TextView
     private lateinit var btnPreview: TextView
     private lateinit var btnWifi: TextView
     private lateinit var btnReconnect: TextView
@@ -203,6 +205,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var keepScreenAwake = true
     private var desqueeze133 = false
     private var falseColorEnabled = false
+    private var focusZoomEnabled = false
     private var warnedLowBattery = false
     private var recSeconds = 0
     private var yiWifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -339,6 +342,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pBtnFc = findViewById(R.id.pBtnFc)
         pBtnWav = findViewById(R.id.pBtnWav)
         pBtnMic = findViewById(R.id.pBtnMic)
+        pBtnFocusZoom = findViewById(R.id.pBtnFocusZoom)
         pCardShutter = findViewById(R.id.pCardShutter)
         pCardIso = findViewById(R.id.pCardIso)
         pCardWb = findViewById(R.id.pCardWb)
@@ -369,6 +373,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         btnDesqueeze = findViewById(R.id.btnDesqueeze)
         btnLook = findViewById(R.id.btnLook)
         btnFalseColor = findViewById(R.id.btnFalseColor)
+        btnFocusZoom = findViewById(R.id.btnFocusZoom)
         btnPreview = findViewById(R.id.btnPreview)
         btnWifi = findViewById(R.id.btnWifi)
         btnReconnect = findViewById(R.id.btnReconnect)
@@ -538,6 +543,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         val fcClick = View.OnClickListener { setFalseColorEnabled(!falseColorEnabled) }
         pBtnFc.setOnClickListener(fcClick)
         btnFalseColor.setOnClickListener(fcClick)
+
+        val focusZoomClick = View.OnClickListener { toggleFocusZoom() }
+        pBtnFocusZoom.setOnClickListener(focusZoomClick)
+        btnFocusZoom.setOnClickListener(focusZoomClick)
 
         pBtnWav.setOnClickListener { toggleWavRec() }
         pBtnWav.setOnLongClickListener { showWavSettingsMenu(); true }
@@ -975,6 +984,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pBtnFc.setBackgroundResource(if (falseColorEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
         pBtnFc.setTextColor(if (falseColorEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#9CA3AF"))
 
+        // 1:1 Focus Zoom
+        pBtnFocusZoom.text = if (focusZoomEnabled) "1:1 ON" else "1:1"
+        pBtnFocusZoom.setBackgroundResource(if (focusZoomEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
+        pBtnFocusZoom.setTextColor(if (focusZoomEnabled) Color.parseColor("#6EE7B7") else Color.parseColor("#9CA3AF"))
+        btnFocusZoom.text = if (focusZoomEnabled) "1:1 ON" else "1:1"
+        btnFocusZoom.setBackgroundResource(if (focusZoomEnabled) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+        btnFocusZoom.setTextColor(if (focusZoomEnabled) Color.parseColor("#FDE68A") else Color.parseColor("#D1D5DB"))
+
         // WAV
         pBtnWav.text = if (wavRecEnabled) "WAV: ON" else "WAV: OFF"
         pBtnWav.setBackgroundResource(if (wavRecEnabled) R.drawable.bg_card_btn_active else R.drawable.bg_card_btn)
@@ -1070,6 +1087,16 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 yiClient.stopViewfinder()
             }
         }
+    }
+
+    private fun toggleFocusZoom() {
+        if (isRecording) {
+            Toast.makeText(this, "1:1 Focus Zoom disabled while recording", Toast.LENGTH_SHORT).show()
+            return
+        }
+        focusZoomEnabled = !focusZoomEnabled
+        syncAllUi()
+        yiClient.setSetting("video_sharpness", if (focusZoomEnabled) "high" else "low")
     }
 
     private fun setFalseColorEnabled(enabled: Boolean) {
@@ -1690,6 +1717,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             CineAction.MASK_NEXT -> applyFrameMask(cropOverlay.frameMask.next())
             CineAction.DESQUEEZE_TOGGLE -> btnDesqueeze.performClick()
             CineAction.FEED_TOGGLE -> setPreviewEnabled(!previewEnabled)
+            CineAction.FOCUS_ZOOM -> toggleFocusZoom()
             CineAction.SHUTTER_NEXT -> cycleShutter()
             CineAction.ISO_UP -> stepIso(+1)
             CineAction.ISO_DOWN -> stepIso(-1)
@@ -1873,6 +1901,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             pCardEv.alpha = lockAlpha
             mainHandler.removeCallbacks(recTimerRunnable)
             if (recording) {
+                focusZoomEnabled = false
+                syncAllUi()
                 recSeconds = 0
                 if (wavRecEnabled) wavRecorder.start { msg -> runOnUiThread { logDebug(msg) } }
                 btnRecord.setBackgroundResource(R.drawable.bg_rec_active)

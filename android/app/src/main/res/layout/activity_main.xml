@@ -485,12 +485,26 @@
                     android:id="@+id/pBtnMic"
                     android:layout_width="0dp"
                     android:layout_height="36dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_card_btn"
                     android:fontFamily="monospace"
                     android:gravity="center"
                     android:text="MIC: HI"
                     android:textColor="#E5E7EB"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pBtnFocusZoom"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_card_btn"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:text="1:1"
+                    android:textColor="#9CA3AF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -967,6 +981,19 @@
                 android:text="FC OFF"
                 android:textColor="#D1D5DB"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnFocusZoom"
+                android:layout_width="78dp"
+                android:layout_height="36dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_pill_btn"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="1:1"
+                android:textColor="#D1D5DB"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnPreview"

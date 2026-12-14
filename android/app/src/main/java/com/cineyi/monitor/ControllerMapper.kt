@@ -12,6 +12,7 @@ enum class CineAction(val prefKey: String, val label: String, val allowWhileReco
     MASK_NEXT("mask_next", "Cycle Framing Mask", true),
     DESQUEEZE_TOGGLE("desqueeze_toggle", "Toggle 1.33x Desqueeze", true),
     FEED_TOGGLE("feed_toggle", "Toggle Feed / Remote", true),
+    FOCUS_ZOOM("focus_zoom", "Toggle 1:1 Focus Zoom", false),
     SHUTTER_NEXT("shutter_next", "Cycle Shutter Angle", true),
     ISO_UP("iso_up", "ISO + (Higher)", true),
     ISO_DOWN("iso_down", "ISO - (Lower)", true),

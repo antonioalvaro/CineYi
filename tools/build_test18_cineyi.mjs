@@ -378,6 +378,8 @@ const dzoomCave = [];
 }
 // Hook is_event_frequent "in 200ms, drop single click" @ 0x85674 (hardware double-tap detector!)
 const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x85674 + 8)) >> 2) & 0x00ffffff)) >>> 0;
+// Hook settings_set_video_sharpness @ 0xce264 so CineYi app & Joy-Con can toggle 1:1 focus zoom over Wi-Fi!
+const blSharpToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0xce264 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
 // --- 6c. Auto-Reset Dzoom to 1x on Record Start @ 0x2460d0 (hooked at 0x488dc) ---
 // Wraps original BL 0x140760 (SetSecBitRate); if DZOOM_FLAG_ADDR != 0, calls dzoomCave to toggle back to 1x!
@@ -525,10 +527,11 @@ lines.push(`writel 0x002417f0 ${hex(bCcToCave)}`);
 csCave.forEach((w, i) => lines.push(`writel ${hex(CS_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
 
-// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x85674
+// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x85674 & Wi-Fi trigger @ 0xce264
 lines.push(`writel ${hex(DZOOM_FLAG_ADDR)} 0x00000000`);
 dzoomCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00085674 ${hex(blTouchToDzoom)}`);
+lines.push(`writel 0x000ce264 ${hex(blSharpToDzoom)}`);
 // Auto-reset 4x -> 1x when starting recording (wraps 0x488dc BL 0x140760)
 dzoomResetCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_RST_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x000488dc ${hex(blRecToResetDzoom)}`);
