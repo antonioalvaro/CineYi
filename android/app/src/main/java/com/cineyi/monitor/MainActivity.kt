@@ -1261,25 +1261,40 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         Toast.makeText(this, "Fetching RtosActive.log from Yi...", Toast.LENGTH_SHORT).show()
         Thread {
             try {
-                val conn = (java.net.URL("http://192.168.42.1/RtosActive.log").openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 8000
+                val candidates = listOf(
+                    "http://192.168.42.1/RtosActive.log",
+                    "http://192.168.42.1/LOG/RtosActive.log",
+                    "http://192.168.42.1/MISC/RtosActive.log",
+                    "http://192.168.42.1/DCIM/RtosActive.log"
+                )
+                var fullText: String? = null
+                var foundUrl = ""
+                for (u in candidates) {
+                    val conn = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 3000
+                        readTimeout = 8000
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            fullText = conn.inputStream.bufferedReader().use { it.readText() }
+                            foundUrl = u
+                            break
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
                 }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    conn.disconnect()
+                if (fullText == null) {
                     runOnUiThread {
-                        Toast.makeText(this, "HTTP $code reading RtosActive.log", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "RtosActive.log not found on HTTP root (404)", Toast.LENGTH_LONG).show()
                     }
                     return@Thread
                 }
-                val fullText = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
                 val lines = fullText.lines()
                 val tail = lines.takeLast(160).joinToString("\n")
                 runOnUiThread {
                     AlertDialog.Builder(this)
-                        .setTitle("Yi RtosActive.log (last ${minOf(160, lines.size)} / ${lines.size} lines)")
+                        .setTitle("${foundUrl.substringAfterLast('/')} (last ${minOf(160, lines.size)} / ${lines.size})")
                         .setMessage(if (tail.isBlank()) "(empty)" else tail)
                         .setPositiveButton("Copy Tail") { _, _ ->
                             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
