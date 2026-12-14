@@ -54,6 +54,7 @@ const HLG_LUT_ADDR   = 0x245e00; // 128 words (ITU-R BT.2100 HLG 12-bit LUT)
 const CS_CAVE_ADDR    = 0x246000; // 22 words (Highlight Chroma Roll-Off, Apple Log only)
 const DZOOM_FLAG_ADDR = 0x24605c; // 0 = 1x wide, 1 = 4x (1:1 focus punch-in)
 const DZOOM_CAVE_ADDR = 0x246060; // Double-tap LCD -> 4x/1x hardware dzoom toggle!
+const DZOOM_RST_ADDR  = 0x2460d0; // Auto-reset 4x -> 1x on Record Start (hooked @ 0x488dc)
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -378,6 +379,27 @@ const dzoomCave = [];
 // Hook is_event_frequent "in 200ms, drop single click" @ 0x85674 (hardware double-tap detector!)
 const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x85674 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
+// --- 6c. Auto-Reset Dzoom to 1x on Record Start @ 0x2460d0 (hooked at 0x488dc) ---
+// Wraps original BL 0x140760 (SetSecBitRate); if DZOOM_FLAG_ADDR != 0, calls dzoomCave to toggle back to 1x!
+const dzoomResetCave = [];
+{
+  const emit = w => dzoomResetCave.push(w >>> 0);
+  const pc = () => DZOOM_RST_ADDR + dzoomResetCave.length * 4;
+  emit(0xe92d4010);                        // push {r4, lr}
+  // Call original BL 0x140760 (SetSecBitRate)
+  emit((0xeb000000 | (((0x140760 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0);
+  emit(movw(4, DZOOM_FLAG_ADDR & 0xffff)); // r4 = 0x24605c
+  emit(movt(4, DZOOM_FLAG_ADDR >>> 16));
+  emit(ldrImm(4, 4, 0));                   // r4 = DZOOM_FLAG
+  emit(0xe3540000);                        // cmp  r4, #0
+  // If zoomed (flag != 0), BLNE dzoomCave (toggles flag 1->0 and resets to 1x!)
+  emit((0x1b000000 | (((DZOOM_CAVE_ADDR - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0);
+  emit(0xe8bd8010);                        // pop  {r4, pc}
+  console.log(`DzoomReset cave: ${dzoomResetCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("DzoomReset cave overflow!");
+}
+const blRecToResetDzoom = (0xeb000000 | (((DZOOM_RST_ADDR - (0x488dc + 8)) >> 2) & 0x00ffffff)) >>> 0;
+
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
 
@@ -507,6 +529,9 @@ lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
 lines.push(`writel ${hex(DZOOM_FLAG_ADDR)} 0x00000000`);
 dzoomCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00085674 ${hex(blTouchToDzoom)}`);
+// Auto-reset 4x -> 1x when starting recording (wraps 0x488dc BL 0x140760)
+dzoomResetCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_RST_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x000488dc ${hex(blRecToResetDzoom)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
