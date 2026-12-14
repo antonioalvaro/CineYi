@@ -147,6 +147,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var rowSettingsCodec: LinearLayout
     private lateinit var valSettingsCodec: TextView
     private lateinit var valSettingsBitrateRecap: TextView
+    private lateinit var rowSettingsTeleConverter: LinearLayout
+    private lateinit var valSettingsTeleConverter: TextView
     private lateinit var switchLiveFeed: SwitchCompat
     private lateinit var rowSettingsGuides: LinearLayout
     private lateinit var valSettingsGuides: TextView
@@ -207,6 +209,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private var desqueeze133 = false
     private var falseColorEnabled = false
     private var focusZoomEnabled = false
+    private var teleConverterStep = 0 // 0=1.0x, 1=1.5x, 2=2.0x
     private var warnedLowBattery = false
     private var recSeconds = 0
     private var yiWifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -403,6 +406,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         rowSettingsCodec = findViewById(R.id.rowSettingsCodec)
         valSettingsCodec = findViewById(R.id.valSettingsCodec)
         valSettingsBitrateRecap = findViewById(R.id.valSettingsBitrateRecap)
+        rowSettingsTeleConverter = findViewById(R.id.rowSettingsTeleConverter)
+        valSettingsTeleConverter = findViewById(R.id.valSettingsTeleConverter)
         switchLiveFeed = findViewById(R.id.switchLiveFeed)
         rowSettingsGuides = findViewById(R.id.rowSettingsGuides)
         valSettingsGuides = findViewById(R.id.valSettingsGuides)
@@ -509,6 +514,10 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         }
         pQualityChip.setOnClickListener(qualityClick)
         rowSettingsCodec.setOnClickListener(qualityClick)
+        rowSettingsTeleConverter.setOnClickListener {
+            if (isRecording) Toast.makeText(this, "Stop recording to change Tele-Converter", Toast.LENGTH_SHORT).show()
+            else cycleTeleConverter()
+        }
 
         val micClick = View.OnClickListener { cycleMicLevel() }
         pBtnMic.setOnClickListener(micClick)
@@ -1056,6 +1065,14 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsMic.text = currentMicLevel.uppercase()
         valSettingsCodec.text = "${qualityTierLabel(currentQuality)} • H.265 10-Bit"
         valSettingsBitrateRecap.text = bitrateRecapText(currentPreset, currentQuality)
+        valSettingsTeleConverter.text = when (teleConverterStep) {
+            1 -> "1.5× TELE"
+            2 -> "2.0× TELE"
+            else -> "OFF (1.0×)"
+        }
+        valSettingsTeleConverter.setTextColor(
+            if (teleConverterStep == 0) Color.parseColor("#9CA3AF") else Color.parseColor("#FDE68A")
+        )
         switchLiveFeed.isChecked = previewEnabled
         valSettingsGuides.text = cropOverlay.frameMask.label.replace("\n", " ")
         switchFalseColor.isChecked = falseColorEnabled
@@ -1136,6 +1153,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             else -> if (isLite) 75 else 175
         }
         return "$mbps Mbps • $gopStr"
+    }
+
+    private fun cycleTeleConverter() {
+        teleConverterStep = (teleConverterStep + 1) % 3
+        focusZoomEnabled = false
+        syncAllUi()
+        yiClient.setSetting("video_stamp", "off")
     }
 
     private fun cycleVideoQuality() {

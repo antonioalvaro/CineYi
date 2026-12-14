@@ -55,6 +55,8 @@ const CS_CAVE_ADDR    = 0x246000; // 22 words (Highlight Chroma Roll-Off, Apple 
 const DZOOM_FLAG_ADDR = 0x24605c; // 0 = 1x wide, 1 = 4x (1:1 focus punch-in)
 const DZOOM_CAVE_ADDR = 0x246060; // Double-tap LCD -> 4x/1x hardware dzoom toggle!
 const DZOOM_RST_ADDR  = 0x2460d0; // Auto-reset 4x -> 1x on Record Start (hooked @ 0x488dc)
+const TELE_FLAG_ADDR  = 0x2460f4; // 0 = 1.0x, 1 = 1.5x, 2 = 2.0x Tele-Converter
+const TELE_CAVE_ADDR  = 0x2460f8; // Tele-Converter cycle cave (hooked @ 0xc9398 video_stamp)
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -402,6 +404,41 @@ const dzoomResetCave = [];
 }
 const blRecToResetDzoom = (0xeb000000 | (((DZOOM_RST_ADDR - (0x488dc + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
+// --- 6d. Tele-Converter Cave @ 0x2460f8 (hooked at 0xc9398 settings_set_video_stamp) ---
+// Cycles 1.0x (0x00010000) -> 1.5x (0x00018000) -> 2.0x (0x00020000) persistent in-sensor crop!
+const teleCave = [];
+{
+  const emit = w => teleCave.push(w >>> 0);
+  const pc = () => TELE_CAVE_ADDR + teleCave.length * 4;
+  emit(0xe92d401f);                        // push {r0-r4, lr}
+  emit(0xe24dd020);                        // sub  sp, sp, #32
+  emit(movw(4, TELE_FLAG_ADDR & 0xffff));  // r4 = 0x2460f4
+  emit(movt(4, TELE_FLAG_ADDR >>> 16));
+  emit(ldrImm(2, 4, 0));                   // r2 = state (0, 1, 2)
+  emit(0xe2822001);                        // add  r2, r2, #1
+  emit(0xe3520003);                        // cmp  r2, #3
+  emit(0x23a02000);                        // movhs r2, #0
+  emit(strImm(2, 4, 0));                   // save new state
+  emit(0xe3a03801);                        // mov  r3, #0x00010000 (1.0x)
+  emit(0xe3520001);                        // cmp  r2, #1
+  emit(0x03a03906);                        // moveq r3, #0x00018000 (1.5x = 6 << 14)
+  emit(0xe3520002);                        // cmp  r2, #2
+  emit(0x03a03802);                        // moveq r3, #0x00020000 (2.0x)
+  emit(0xe3a02000);                        // mov  r2, #0
+  emit(0xe58d2000); emit(0xe58d2004); emit(0xe58d2008); emit(0xe58d200c);
+  emit(0xe58d3010); emit(0xe58d3014); emit(0xe58d2018); emit(0xe58d201c);
+  emit(0xe1a0000d);                        // mov  r0, sp
+  emit(0xe28d1010);                        // add  r1, sp, #16
+  emit((0xeb000000 | (((0x251ae8 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0); // AmbaDSP_ImgSetDzoomInfo
+  emit(0xe3a00000);
+  emit((0xeb000000 | (((0x140ec0 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0); // LiveViewUpdate(0)
+  emit(0xe28dd020);
+  emit(0xe8bd801f);                        // pop  {r0-r4, pc}
+  console.log(`Tele cave: ${teleCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("Tele cave overflow!");
+}
+const blStampToTele = (0xeb000000 | (((TELE_CAVE_ADDR - (0xc9398 + 8)) >> 2) & 0x00ffffff)) >>> 0;
+
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
 
@@ -535,6 +572,10 @@ lines.push(`writel 0x000ce264 ${hex(blSharpToDzoom)}`);
 // Auto-reset 4x -> 1x when starting recording (wraps 0x488dc BL 0x140760)
 dzoomResetCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_RST_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x000488dc ${hex(blRecToResetDzoom)}`);
+// Tele-Converter (1.0x / 1.5x / 2.0x) cave + hook @ 0xc9398 (settings_set_video_stamp)
+lines.push(`writel ${hex(TELE_FLAG_ADDR)} 0x00000000`);
+teleCave.forEach((w, i) => lines.push(`writel ${hex(TELE_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x000c9398 ${hex(blStampToTele)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
