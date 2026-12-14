@@ -14,7 +14,7 @@ RAM-only `autoexec.ash` cinema pipeline for the **Xiaoyi (Yi) 4K+** (Ambarella H
 - **2.7K 4:3 Open-Gate (`2720×2032`) @ True 24.000 fps** — remaps the `1440P → 24fps` menu slot (full `4000×3000` sensor readout) to `2720×2032`, and patches both the IMX377 hardware `VMAX` and video tables from `23.976` (`24000/1001`) to **true `24.000 fps`** (`24000/1000`).
 
 ## Quick Start
-1. Ensure your Yi 4K+ is on official firmware **`Z18V13L_1.4.14`**.
+1. Ensure your Yi 4K+ is on official firmware **`Z18V13L_1.4.14`** — [Direct Official Firmware Download (`1530090343873_fw.bin`)](https://action-firmware-sg.oss-ap-southeast-1.aliyuncs.com/1530090343873_fw.bin) (rename to `firmware.bin` on microSD root to update/restore).
 2. In the camera menu, set **Color → Flat** (keeps the `CC_3d` pre/post companding tables on `x^0.5 / x^2`).
 3. Copy [`scripts/test13_10bit_190m_alli_chroma_tnr_applelog2020.ash`](scripts/test13_10bit_190m_alli_chroma_tnr_applelog2020.ash) to the root of your microSD card as **`autoexec.ash`**.
 4. Power on and wait ~15 seconds until the preview flattens into Apple Log.
