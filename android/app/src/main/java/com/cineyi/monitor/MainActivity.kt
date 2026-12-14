@@ -515,8 +515,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pQualityChip.setOnClickListener(qualityClick)
         rowSettingsCodec.setOnClickListener(qualityClick)
         rowSettingsTeleConverter.setOnClickListener {
-            if (isRecording) Toast.makeText(this, "Stop recording to change Tele-Converter", Toast.LENGTH_SHORT).show()
-            else cycleTeleConverter()
+            if (isRecording) {
+                Toast.makeText(this, "Stop recording to change Tele-Converter", Toast.LENGTH_SHORT).show()
+            } else if (maxTeleStepForPreset(currentPreset) == 0) {
+                Toast.makeText(this, "Tele-Converter not available in 4K / Full Sensor", Toast.LENGTH_SHORT).show()
+            } else {
+                cycleTeleConverter()
+            }
         }
 
         val micClick = View.OnClickListener { cycleMicLevel() }
@@ -1065,13 +1070,16 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsMic.text = currentMicLevel.uppercase()
         valSettingsCodec.text = "${qualityTierLabel(currentQuality)} • H.265 10-Bit"
         valSettingsBitrateRecap.text = bitrateRecapText(currentPreset, currentQuality)
-        valSettingsTeleConverter.text = when (teleConverterStep) {
-            1 -> "1.5× TELE"
-            2 -> "2.0× TELE"
-            else -> "OFF (1.0×)"
+        val maxTele = maxTeleStepForPreset(currentPreset)
+        if (teleConverterStep > maxTele) teleConverterStep = 0
+        valSettingsTeleConverter.text = when {
+            maxTele == 0 -> "N/A (4K Full)"
+            teleConverterStep == 1 -> "1.5× MEDIUM"
+            teleConverterStep == 2 -> "2.0× NARROW"
+            else -> "WIDE (1.0×)"
         }
         valSettingsTeleConverter.setTextColor(
-            if (teleConverterStep == 0) Color.parseColor("#9CA3AF") else Color.parseColor("#FDE68A")
+            if (teleConverterStep == 0 || maxTele == 0) Color.parseColor("#9CA3AF") else Color.parseColor("#FDE68A")
         )
         switchLiveFeed.isChecked = previewEnabled
         valSettingsGuides.text = cropOverlay.frameMask.label.replace("\n", " ")
@@ -1155,11 +1163,25 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         return "$mbps Mbps • $gopStr"
     }
 
+    private fun maxTeleStepForPreset(preset: VideoPreset): Int = when {
+        preset.yiValue.startsWith("4000x") || preset.yiValue.startsWith("3840x") -> 0 // 4K / Full: no lossless crop
+        preset.yiValue.startsWith("2720x") -> 1 // 2.7K: Medium (1.5x) only
+        else -> 2 // 1440p / 1080p / 720p: Medium (1.5x) + Narrow (2.0x)
+    }
+
     private fun cycleTeleConverter() {
-        teleConverterStep = (teleConverterStep + 1) % 3
+        val maxStep = maxTeleStepForPreset(currentPreset)
+        if (maxStep == 0) return
+        val prev = teleConverterStep
+        val next = if (prev >= maxStep) 0 else prev + 1
+        // Camera teleCave cycles 0 -> 1 -> 2 -> 0 on each trigger; send exact step count!
+        val clicks = (next - prev + 3) % 3
+        teleConverterStep = next
         focusZoomEnabled = false
         syncAllUi()
-        yiClient.setSetting("video_stamp", "off")
+        for (i in 0 until clicks) {
+            mainHandler.postDelayed({ yiClient.setSetting("video_stamp", "off") }, i * 200L)
+        }
     }
 
     private fun cycleVideoQuality() {
