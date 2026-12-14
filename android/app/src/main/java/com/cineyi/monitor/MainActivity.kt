@@ -158,6 +158,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var valSettingsStorage: TextView
     private lateinit var progressSettingsStorage: ProgressBar
     private lateinit var valSettingsFirmware: TextView
+    private lateinit var rowSettingsAppUpdate: LinearLayout
+    private lateinit var valSettingsAppVersion: TextView
 
     // Gallery views
     private lateinit var galleryOverlay: LinearLayout
@@ -183,6 +185,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var controllerMapper: ControllerMapper
     private lateinit var wavRecorder: SyncedWavRecorder
     private lateinit var ashUpdater: AshUpdater
+    private lateinit var appUpdater: AppUpdater
     private val rtspPlayer = RtspMediaCodecPlayer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var useTcpRtsp = false
@@ -267,6 +270,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         controllerMapper = ControllerMapper(this)
         wavRecorder = SyncedWavRecorder(this)
         ashUpdater = AshUpdater(this)
+        appUpdater = AppUpdater(this)
         try { logFile.writeText("=== CineYi Session Start ===\n") } catch (_: Exception) {}
 
         bindViews()
@@ -403,6 +407,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsStorage = findViewById(R.id.valSettingsStorage)
         progressSettingsStorage = findViewById(R.id.progressSettingsStorage)
         valSettingsFirmware = findViewById(R.id.valSettingsFirmware)
+        rowSettingsAppUpdate = findViewById(R.id.rowSettingsAppUpdate)
+        valSettingsAppVersion = findViewById(R.id.valSettingsAppVersion)
 
         // Gallery
         galleryOverlay = findViewById(R.id.galleryOverlay)
@@ -571,6 +577,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         pStatusFooter.setOnClickListener(logClick)
         rowSettingsDebugLog.setOnClickListener(logClick)
         rowSettingsCameraLog.setOnClickListener { fetchAndShowCameraLog() }
+        rowSettingsAppUpdate.setOnClickListener { checkAppUpdate() }
 
         btnGalleryBack.setOnClickListener { closeGallery() }
         btnGalleryRefresh.setOnClickListener { refreshGallery() }
@@ -1029,6 +1036,8 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             yiClient.isSupportedFirmware -> "${yiClient.swVersion.take(14)} ✓"
             else -> "⚠ ${yiClient.swVersion.take(14)}"
         }
+        val (_, verName) = appUpdater.currentVersion()
+        valSettingsAppVersion.text = "v$verName • Check ›"
         suppressSwitchCallbacks = false
     }
 
@@ -1253,6 +1262,42 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 statusText.text = msg
                 pStatusFooter.text = msg
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun checkAppUpdate() {
+        Toast.makeText(this, "Checking GitHub for CineYi update...", Toast.LENGTH_SHORT).show()
+        appUpdater.checkForUpdate { info, err ->
+            runOnUiThread {
+                if (err != null || info == null) {
+                    Toast.makeText(this, err ?: "Update check failed", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                if (info.isUpdateAvailable) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Update Available (v${info.versionName})")
+                        .setMessage("Installed: v${info.currentVersionName}\nLatest: v${info.versionName}\n\nDownload & install in-place now?")
+                        .setPositiveButton("Update Now") { _, _ ->
+                            valSettingsAppVersion.text = "Downloading 0%..."
+                            appUpdater.downloadAndInstall(
+                                apkUrl = info.apkUrl,
+                                onProgress = { pct ->
+                                    runOnUiThread { valSettingsAppVersion.text = "Downloading $pct%..." }
+                                },
+                                onDone = { ok, msg ->
+                                    runOnUiThread {
+                                        valSettingsAppVersion.text = if (ok) "Installing..." else "v${info.currentVersionName} • Check ›"
+                                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            )
+                        }
+                        .setNegativeButton("Later", null)
+                        .show()
+                } else {
+                    Toast.makeText(this, "CineYi v${info.currentVersionName} is up to date!", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

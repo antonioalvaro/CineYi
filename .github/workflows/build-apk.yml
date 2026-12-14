@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,3 +39,12 @@ jobs:
           name: CineYi-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish latest Release for In-App Auto-Update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk CineYi-latest.apk
+          printf '{"versionCode":%s,"versionName":"0.3.%s","apkUrl":"https://github.com/antonioalvaro/CineYi/releases/download/latest/CineYi-latest.apk"}\n' "${{ github.run_number }}" "${{ github.run_number }}" > version.json
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "CineYi Latest" --notes "Latest automatic build for in-app updates."
+          gh release upload latest CineYi-latest.apk version.json --clobber
