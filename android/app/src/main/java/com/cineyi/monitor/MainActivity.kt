@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var rowSettingsController: LinearLayout
     private lateinit var rowSettingsModManager: LinearLayout
     private lateinit var rowSettingsDebugLog: LinearLayout
+    private lateinit var rowSettingsCameraLog: LinearLayout
     private lateinit var rowSettingsGallery: LinearLayout
     private lateinit var valSettingsStorage: TextView
     private lateinit var progressSettingsStorage: ProgressBar
@@ -397,6 +398,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         rowSettingsController = findViewById(R.id.rowSettingsController)
         rowSettingsModManager = findViewById(R.id.rowSettingsModManager)
         rowSettingsDebugLog = findViewById(R.id.rowSettingsDebugLog)
+        rowSettingsCameraLog = findViewById(R.id.rowSettingsCameraLog)
         rowSettingsGallery = findViewById(R.id.rowSettingsGallery)
         valSettingsStorage = findViewById(R.id.valSettingsStorage)
         progressSettingsStorage = findViewById(R.id.progressSettingsStorage)
@@ -568,6 +570,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         statusText.setOnClickListener(logClick)
         pStatusFooter.setOnClickListener(logClick)
         rowSettingsDebugLog.setOnClickListener(logClick)
+        rowSettingsCameraLog.setOnClickListener { fetchAndShowCameraLog() }
 
         btnGalleryBack.setOnClickListener { closeGallery() }
         btnGalleryRefresh.setOnClickListener { refreshGallery() }
@@ -1252,6 +1255,51 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun fetchAndShowCameraLog() {
+        Toast.makeText(this, "Fetching RtosActive.log from Yi...", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val conn = (java.net.URL("http://192.168.42.1/RtosActive.log").openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 8000
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    runOnUiThread {
+                        Toast.makeText(this, "HTTP $code reading RtosActive.log", Toast.LENGTH_LONG).show()
+                    }
+                    return@Thread
+                }
+                val fullText = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val lines = fullText.lines()
+                val tail = lines.takeLast(160).joinToString("\n")
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Yi RtosActive.log (last ${minOf(160, lines.size)} / ${lines.size} lines)")
+                        .setMessage(if (tail.isBlank()) "(empty)" else tail)
+                        .setPositiveButton("Copy Tail") { _, _ ->
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Yi RtosActive.log", tail))
+                            Toast.makeText(this, "Copied last ${minOf(160, lines.size)} lines", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNeutralButton("Copy Full") { _, _ ->
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Yi RtosActive.log", fullText))
+                            Toast.makeText(this, "Copied full log (${lines.size} lines)", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Log fetch err: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun showLogDialog() {
