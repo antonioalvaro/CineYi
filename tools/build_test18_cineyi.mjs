@@ -375,8 +375,8 @@ const dzoomCave = [];
   console.log(`Dzoom cave: ${dzoomCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
   if (pc() > 0x246474) throw new Error("Dzoom cave overflow!");
 }
-// Hook gui_cam_touch_double_click @ 0x650d0 (works BOTH standalone and Wi-Fi connected!)
-const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x650d0 + 8)) >> 2) & 0x00ffffff)) >>> 0;
+// Hook is_event_frequent "in 200ms, drop single click" @ 0x85674 (hardware double-tap detector!)
+const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x85674 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
@@ -503,10 +503,10 @@ lines.push(`writel 0x002417f0 ${hex(bCcToCave)}`);
 csCave.forEach((w, i) => lines.push(`writel ${hex(CS_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
 
-// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x650d0
+// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x85674
 lines.push(`writel ${hex(DZOOM_FLAG_ADDR)} 0x00000000`);
 dzoomCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_CAVE_ADDR + i * 4)} ${hex(w)}`));
-lines.push(`writel 0x000650d0 ${hex(blTouchToDzoom)}`);
+lines.push(`writel 0x00085674 ${hex(blTouchToDzoom)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
