@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private lateinit var valSettingsMic: TextView
     private lateinit var rowSettingsCodec: LinearLayout
     private lateinit var valSettingsCodec: TextView
+    private lateinit var valSettingsBitrateRecap: TextView
     private lateinit var switchLiveFeed: SwitchCompat
     private lateinit var rowSettingsGuides: LinearLayout
     private lateinit var valSettingsGuides: TextView
@@ -401,6 +402,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsMic = findViewById(R.id.valSettingsMic)
         rowSettingsCodec = findViewById(R.id.rowSettingsCodec)
         valSettingsCodec = findViewById(R.id.valSettingsCodec)
+        valSettingsBitrateRecap = findViewById(R.id.valSettingsBitrateRecap)
         switchLiveFeed = findViewById(R.id.switchLiveFeed)
         rowSettingsGuides = findViewById(R.id.rowSettingsGuides)
         valSettingsGuides = findViewById(R.id.valSettingsGuides)
@@ -1053,6 +1055,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         valSettingsColorProfile.setTextColor(if (isHlgProfile) Color.parseColor("#6EE7B7") else Color.parseColor("#FDE68A"))
         valSettingsMic.text = currentMicLevel.uppercase()
         valSettingsCodec.text = "${qualityTierLabel(currentQuality)} • H.265 10-Bit"
+        valSettingsBitrateRecap.text = bitrateRecapText(currentPreset, currentQuality)
         switchLiveFeed.isChecked = previewEnabled
         valSettingsGuides.text = cropOverlay.frameMask.label.replace("\n", " ")
         switchFalseColor.isChecked = falseColorEnabled
@@ -1110,6 +1113,29 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
         "s.fine" -> "ALL-I"
         "fine" -> "GOP"
         else -> "Lite"
+    }
+
+    private fun bitrateRecapText(preset: VideoPreset, quality: String): String {
+        val isLite = !quality.equals("S.Fine", ignoreCase = true) && !quality.equals("Fine", ignoreCase = true)
+        val gopStr = if (quality.equals("S.Fine", ignoreCase = true)) "All-I (N=1)" else "Long-GOP (N=12)"
+        val yi = preset.yiValue
+        val mbps = when {
+            yi.startsWith("4000x3008") -> if (isLite) 100 else 190
+            yi.startsWith("3840x2160") && preset.fps >= 48 -> if (isLite) 100 else 190
+            yi.startsWith("3840x2160") -> if (isLite) 90 else 190
+            yi.startsWith("2720x1520") && preset.fps >= 48 -> if (isLite) 90 else 175
+            yi.startsWith("2720x") -> if (isLite) 75 else 175
+            yi.startsWith("1920x1440") && preset.fps == 24 -> if (isLite) 50 else 175
+            yi.startsWith("1920x1440") && preset.fps >= 48 -> if (isLite) 75 else 100
+            yi.startsWith("1920x1440") -> if (isLite) 50 else 100
+            yi.startsWith("1920x1080") && preset.fps >= 120 -> if (isLite) 100 else 190
+            yi.startsWith("1920x1080") && preset.fps == 60 -> if (isLite) 50 else 100
+            yi.startsWith("1920x1080") && preset.fps == 24 -> if (isLite) 50 else 175
+            yi.startsWith("1920x1080") -> if (isLite) 50 else 75
+            yi.startsWith("1280x720") -> if (isLite) 90 else 190
+            else -> if (isLite) 75 else 175
+        }
+        return "$mbps Mbps • $gopStr"
     }
 
     private fun cycleVideoQuality() {
