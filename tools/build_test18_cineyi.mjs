@@ -367,12 +367,16 @@ const dzoomCave = [];
   emit(0xe28d1010);                        // add  r1, sp, #16   (pDzoomInfo)
   // BL 0x251ae8 (AmbaDSP_ImgSetDzoomInfo)
   emit((0xeb000000 | (((0x251ae8 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0);
+  // Apply dzoom to liveview immediately: mov r0, #0; BL 0x140ec0
+  emit(0xe3a00000);
+  emit((0xeb000000 | (((0x140ec0 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0);
   emit(0xe28dd020);                        // add  sp, sp, #32
   emit(0xe8bd801f);                        // pop  {r0-r4, pc}
   console.log(`Dzoom cave: ${dzoomCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
   if (pc() > 0x246474) throw new Error("Dzoom cave overflow!");
 }
-const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x52e8c + 8)) >> 2) & 0x00ffffff)) >>> 0;
+// Hook gui_cam_touch_double_click @ 0x650d0 (works BOTH standalone and Wi-Fi connected!)
+const blTouchToDzoom = (0xeb000000 | (((DZOOM_CAVE_ADDR - (0x650d0 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
@@ -499,10 +503,10 @@ lines.push(`writel 0x002417f0 ${hex(bCcToCave)}`);
 csCave.forEach((w, i) => lines.push(`writel ${hex(CS_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x00241ae0 ${hex(bCsToCave)}`);
 
-// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x52e8c
+// Double-tap LCD -> 4x (1:1) / 1x Hardware Focus Punch-In cave + hook @ 0x650d0
 lines.push(`writel ${hex(DZOOM_FLAG_ADDR)} 0x00000000`);
 dzoomCave.forEach((w, i) => lines.push(`writel ${hex(DZOOM_CAVE_ADDR + i * 4)} ${hex(w)}`));
-lines.push(`writel 0x00052e8c ${hex(blTouchToDzoom)}`);
+lines.push(`writel 0x000650d0 ${hex(blTouchToDzoom)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
