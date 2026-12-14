@@ -25,9 +25,8 @@ data class VideoPreset(
 )
 
 val CINEYI_PRESETS = listOf(
-    VideoPreset("2.7K 4:3 24fps", "1920x1440 24P 4:3", true, 24),
+    VideoPreset("2.7K 4:3 24fps", "2720x2032 30P 4:3", true, 24),
     VideoPreset("Full 24fps (4000×3008)", "4000x3008 30P 4:3", true, 24),
-    VideoPreset("2.7K 4:3 24fps (OG)", "2720x2032 30P 4:3", true, 24),
     VideoPreset("4K 16:9 24p", "3840x2160 24P 16:9", false, 24),
     VideoPreset("4K 16:9 30p", "3840x2160 30P 16:9", false, 30),
     VideoPreset("4K 16:9 48p", "3840x2160 48P 16:9", false, 48),
@@ -36,6 +35,7 @@ val CINEYI_PRESETS = listOf(
     VideoPreset("2.7K 16:9 30p", "2720x1520 30P 16:9", false, 30),
     VideoPreset("2.7K 16:9 48p", "2720x1520 48P 16:9", false, 48),
     VideoPreset("2.7K 16:9 60p", "2720x1520 60P 16:9", false, 60),
+    VideoPreset("1440P 4:3 24p", "1920x1440 24P 4:3", true, 24),
     VideoPreset("1440P 4:3 30p", "1920x1440 30P 4:3", true, 30),
     VideoPreset("1440P 4:3 48p", "1920x1440 48P 4:3", true, 48),
     VideoPreset("1440P 4:3 60p", "1920x1440 60P 4:3", true, 60),
