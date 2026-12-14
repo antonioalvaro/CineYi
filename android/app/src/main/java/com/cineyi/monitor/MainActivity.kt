@@ -1142,7 +1142,11 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
     private fun bitrateRecapText(preset: VideoPreset, quality: String): String {
         val isLite = !quality.equals("S.Fine", ignoreCase = true) && !quality.equals("Fine", ignoreCase = true)
-        val gopStr = if (quality.equals("S.Fine", ignoreCase = true)) "All-I (N=1)" else "Long-GOP (N=12)"
+        val gopStr = when (quality.lowercase()) {
+            "s.fine" -> "All-I (N=1)"
+            "fine" -> "Short-GOP (N=8)"
+            else -> "Lite Long-GOP (N=24)"
+        }
         val yi = preset.yiValue
         val mbps = when {
             yi.startsWith("4000x3008") -> if (isLite) 100 else 190

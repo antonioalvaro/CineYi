@@ -278,8 +278,9 @@ const bCcToCave = bInsn(0x2417f0, CC_CAVE_ADDR, 0xe);
 // --- 5. Dynamic Quality-Based GOP Cave @ 0x245dc0 (hooked from 0x13f2d4) ---
 // Reads EncodeWidth ([pRes + 4]) AND VideoQuality (0x01ef7680: 0=High, 1=Med, 2=Low):
 //   EncodeWidth < 1920 (Standby VF) -> GopN = 8  (Short-GOP HEVC)
-//   VideoQuality == 0 (High)        -> GopN = 1  (All-I!)
-//   VideoQuality != 0 (Med / Low)   -> GopN = 12 (Long-GOP / Lite!)
+//   VideoQuality == 0 (High/ALL-I)  -> GopN = 1  (All-I!)
+//   VideoQuality == 1 (Med/GOP)     -> GopN = 8  (Short-GOP!)
+//   VideoQuality == 2 (Low/Lite)    -> GopN = 24 (Long-GOP Lite!)
 const gopCave = [];
 {
   const emit = w => gopCave.push(w >>> 0);
@@ -292,9 +293,11 @@ const gopCave = [];
   emit(movw(0, 0x7680));                 // r0 = 0x01ef7680 (&VideoQuality)
   emit(movt(0, 0x01ef));
   emit(ldrImm(0, 0, 0));                 // r0 = VideoQuality (0=High, 1=Med, 2=Low)
+  emit(0xe3a01018);                      // mov   r1, #24           (default Low/Lite -> N=24)
+  emit(cmpImm(0, 1));
+  emit(0x03a01008);                      // moveq r1, #8            (Med/GOP -> Short-GOP N=8!)
   emit(cmpImm(0, 0));
-  emit(0x03a01001);                      // moveq r1, #1            (High -> All-I!)
-  emit(0x13a0100c);                      // movne r1, #12           (Med/Low -> Long-GOP!)
+  emit(0x03a01001);                      // moveq r1, #1            (High/ALL-I -> N=1!)
   const storePc = pc();
   gopCave[bloStoreIdx] = bInsn(GOP_CAVE_ADDR + bloStoreIdx * 4, storePc, 0x3); // blo
   emit(0xe1c310b0);                      // strh  r1, [r3, #0]      (store GopN)
