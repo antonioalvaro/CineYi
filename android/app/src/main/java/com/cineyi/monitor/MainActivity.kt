@@ -1577,10 +1577,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
 
             override fun onError(message: String) {
                 runOnUiThread {
-                    useTcpRtsp = !useTcpRtsp
-                    logDebug("RTSP err: $message -> retry (${if (useTcpRtsp) "TCP" else "UDP"})")
-                    statusText.text = "RTSP retrying..."
-                    pStatusFooter.text = "RTSP retrying..."
+                    logDebug("RTSP err: $message -> retry (UDP)")
+                    statusText.text = "RTSP retrying (UDP)..."
+                    pStatusFooter.text = "RTSP retrying (UDP)..."
                     mainHandler.removeCallbacks(startRtspRunnable)
                     mainHandler.postDelayed(startRtspRunnable, 800)
                 }
@@ -1638,7 +1637,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun startRtspStream() {
         if (!previewEnabled) return
         val surface = glMonitorView.getVideoSurface() ?: return
-        rtspPlayer.start("rtsp://192.168.42.1/live", surface, preferTcp = useTcpRtsp)
+        rtspPlayer.start("rtsp://192.168.42.1/live", surface, preferTcp = false)
     }
 
     private fun stopRtspPlayer() {
