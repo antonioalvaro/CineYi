@@ -57,6 +57,9 @@ const DZOOM_CAVE_ADDR = 0x246060; // Double-tap LCD -> 4x/1x hardware dzoom togg
 const DZOOM_RST_ADDR  = 0x2460d0; // Auto-reset 4x -> 1x on Record Start (hooked @ 0x488dc)
 const TELE_FLAG_ADDR  = 0x2460f4; // 0 = 1.0x, 1 = 1.5x, 2 = 2.0x Tele-Converter
 const TELE_CAVE_ADDR  = 0x2460f8; // Tele-Converter cycle cave (hooked @ 0xc9398 video_stamp)
+const DESQ_FLAG_ADDR  = 0x246174; // 0 = normal 4:3 LCD, 1 = 1.33x full-width 640x360 LCD
+const DESQ_CAVE_ADDR  = 0x246178; // AppLibDisp_CalcPreviewWindowSize hook (@ 0x1073d8)
+const DESQ_TOG_ADDR   = 0x2461b8; // settings_set_auto_low_light hook (@ 0xcb65c)
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -442,6 +445,45 @@ const teleCave = [];
 }
 const blStampToTele = (0xeb000000 | (((TELE_CAVE_ADDR - (0xc9398 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
+// --- 6e. Internal LCD 1.33x Desqueeze Cave @ 0x246178 (hooked at 0x1073d8) ---
+// If DESQ_FLAG == 1 and ChanID ([r0+0x10]) == 2 (LCD Dchan), forces AspectRatio ([r0+0]) = 0x1009 (16:9)!
+const desqCave = [];
+{
+  const emit = w => desqCave.push(w >>> 0);
+  const pc = () => DESQ_CAVE_ADDR + desqCave.length * 4;
+  emit(0xe1a04000);                        // mov  r4, r0 (original instruction @ 0x1073d8)
+  emit(movw(3, DESQ_FLAG_ADDR & 0xffff));  // r3 = 0x246174
+  emit(movt(3, DESQ_FLAG_ADDR >>> 16));
+  emit(ldrImm(3, 3, 0));                   // r3 = DESQ_FLAG
+  emit(cmpImm(3, 0));
+  emit(bInsn(pc(), 0x1073dc, 0x0));        // beq  0x1073dc (if 0, normal 4:3)
+  emit(ldrImm(3, 0, 0x10));                // r3 = pParam->ChanID
+  emit(cmpImm(3, 2));                      // 2 = DISP_CH_DCHAN (LCD)
+  emit(bInsn(pc(), 0x1073dc, 0x1));        // bne  0x1073dc
+  emit(movw(3, 0x1009));                   // 16:9 aspect ratio code -> full 640x360 width!
+  emit(strImm(3, 0, 0));                   // pParam->AspectRatio = 0x1009
+  emit(bInsn(pc(), 0x1073dc, 0xe));        // b    0x1073dc
+  console.log(`LCD Desqueeze cave: ${desqCave.length} words, ends @ ${hex(pc())}`);
+}
+const bCalcToDesq = bInsn(0x1073d8, DESQ_CAVE_ADDR, 0xe);
+
+// Toggle DESQ_FLAG on settings_set_auto_low_light (@ 0xcb65c)
+const desqTogCave = [];
+{
+  const emit = w => desqTogCave.push(w >>> 0);
+  const pc = () => DESQ_TOG_ADDR + desqTogCave.length * 4;
+  emit(0xe92d400c);                        // push {r2, r3, lr}
+  emit(movw(3, DESQ_FLAG_ADDR & 0xffff));  // r3 = 0x246174
+  emit(movt(3, DESQ_FLAG_ADDR >>> 16));
+  emit(ldrImm(2, 3, 0));
+  emit(0xe2222001);                        // eor  r2, r2, #1 (toggle 0 <-> 1)
+  emit(strImm(2, 3, 0));
+  emit(0xe8bd800c);                        // pop  {r2, r3, pc}
+  console.log(`LCD Desqueeze toggle: ${desqTogCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("Desq cave overflow!");
+}
+const blLowLightToDesq = (0xeb000000 | (((DESQ_TOG_ADDR - (0xcb65c + 8)) >> 2) & 0x00ffffff)) >>> 0;
+
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
 
@@ -579,6 +621,12 @@ lines.push(`writel 0x000488dc ${hex(blRecToResetDzoom)}`);
 lines.push(`writel ${hex(TELE_FLAG_ADDR)} 0x00000000`);
 teleCave.forEach((w, i) => lines.push(`writel ${hex(TELE_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x000c9398 ${hex(blStampToTele)}`);
+// Internal LCD 1.33x Desqueeze cave (@ 0x1073d8) + Auto Low Light toggle (@ 0xcb65c)
+lines.push(`writel ${hex(DESQ_FLAG_ADDR)} 0x00000000`);
+desqCave.forEach((w, i) => lines.push(`writel ${hex(DESQ_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x001073d8 ${hex(bCalcToDesq)}`);
+desqTogCave.forEach((w, i) => lines.push(`writel ${hex(DESQ_TOG_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x000cb65c ${hex(blLowLightToDesq)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");

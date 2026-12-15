@@ -552,6 +552,9 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             glMonitorView.desqueeze133 = desqueeze133
             cropOverlay.desqueeze133 = desqueeze133
             syncAllUi()
+            if (!isRecording && yiClient.isConnected) {
+                yiClient.setSetting("auto_low_light", if (desqueeze133) "on" else "off")
+            }
         }
         pBtnDesqueeze.setOnClickListener(desqClick)
         btnDesqueeze.setOnClickListener(desqClick)
