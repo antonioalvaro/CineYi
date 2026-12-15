@@ -553,7 +553,7 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
             cropOverlay.desqueeze133 = desqueeze133
             syncAllUi()
             if (!isRecording && yiClient.isConnected) {
-                yiClient.setSetting("auto_low_light", if (desqueeze133) "on" else "off")
+                yiClient.setSetting("video_rotate", "off")
             }
         }
         pBtnDesqueeze.setOnClickListener(desqClick)

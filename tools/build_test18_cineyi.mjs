@@ -467,7 +467,7 @@ const desqCave = [];
 }
 const bCalcToDesq = bInsn(0x1073d8, DESQ_CAVE_ADDR, 0xe);
 
-// Toggle DESQ_FLAG on settings_set_auto_low_light (@ 0xcb65c)
+// Toggle DESQ_FLAG on settings_set_image_rotate (@ 0xcab54)
 const desqTogCave = [];
 {
   const emit = w => desqTogCave.push(w >>> 0);
@@ -482,7 +482,7 @@ const desqTogCave = [];
   console.log(`LCD Desqueeze toggle: ${desqTogCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
   if (pc() > 0x246474) throw new Error("Desq cave overflow!");
 }
-const blLowLightToDesq = (0xeb000000 | (((DESQ_TOG_ADDR - (0xcb65c + 8)) >> 2) & 0x00ffffff)) >>> 0;
+const blRotateToDesq = (0xeb000000 | (((DESQ_TOG_ADDR - (0xcab54 + 8)) >> 2) & 0x00ffffff)) >>> 0;
 
 // --- 7. Assemble scripts/test18_cineyi_hlg_4k.ash ---
 const lines = ["sleep 12"];
@@ -621,12 +621,12 @@ lines.push(`writel 0x000488dc ${hex(blRecToResetDzoom)}`);
 lines.push(`writel ${hex(TELE_FLAG_ADDR)} 0x00000000`);
 teleCave.forEach((w, i) => lines.push(`writel ${hex(TELE_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x000c9398 ${hex(blStampToTele)}`);
-// Internal LCD 1.33x Desqueeze cave (@ 0x1073d8) + Auto Low Light toggle (@ 0xcb65c)
+// Internal LCD 1.33x Desqueeze cave (@ 0x1073d8) + Video Rotate toggle (@ 0xcab54)
 lines.push(`writel ${hex(DESQ_FLAG_ADDR)} 0x00000000`);
 desqCave.forEach((w, i) => lines.push(`writel ${hex(DESQ_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x001073d8 ${hex(bCalcToDesq)}`);
 desqTogCave.forEach((w, i) => lines.push(`writel ${hex(DESQ_TOG_ADDR + i * 4)} ${hex(w)}`));
-lines.push(`writel 0x000cb65c ${hex(blLowLightToDesq)}`);
+lines.push(`writel 0x000cab54 ${hex(blRotateToDesq)}`);
 
 // Ensure USB mode is MSC
 lines.push("t app test chg_usbmode msc");
