@@ -59,7 +59,10 @@ const TELE_FLAG_ADDR  = 0x2460f4; // 0 = 1.0x, 1 = 1.5x, 2 = 2.0x Tele-Converter
 const TELE_CAVE_ADDR  = 0x2460f8; // Tele-Converter cycle cave (hooked @ 0xc9398 video_stamp)
 const DESQ_FLAG_ADDR  = 0x246174; // 0 = normal 4:3 LCD, 1 = 1.33x full-width 640x360 LCD
 const DESQ_CAVE_ADDR  = 0x246178; // AppLibDisp_CalcPreviewWindowSize hook (@ 0x1073d8)
-const DESQ_TOG_ADDR   = 0x2461b8; // settings_set_auto_low_light hook (@ 0xcb65c)
+const DESQ_TOG_ADDR   = 0x2461b8; // settings_set_image_rotate hook (@ 0xcab54)
+const MCTF_HI_ADDR    = 0x2461e0; // Chroma-Only TNR + ISO 1600+ Strong Chroma boost
+const ISO_PARSE_ADDR  = 0x246290; // Unlock 100..6400 in iq_video_iso (@ 0xc4cb4)
+const ISO_FIX_ADDR    = 0x246300; // True Fixed ISO lock via rec_connected_cam_fix_video_iso(1)
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -567,15 +570,98 @@ for (const a of [
 gopCave.forEach((w, i) => lines.push(`writel ${hex(GOP_CAVE_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x0013f2d4 ${hex(bGopToCave)}`);
 
-// VideoMctf Chroma-Only TNR cave @ 0x245940
-const mctfCave = [
-  0xe3a030ff, 0xe5853020, 0xe5853024, 0xe5853028, 0xe585302c,
-  0xe3a03000, 0xe5853174, 0xe2854902,
-  0xe5843198, 0xe58431bc, 0xe58432b8, 0xe5843324, 0xe5843390, 0xe58433b4,
-  bInsn(MCTF_CAVE_ADDR + 14 * 4, 0x245760, 0xe)
-];
-mctfCave.forEach((w, i) => lines.push(`writel ${hex(MCTF_CAVE_ADDR + i * 4)} ${hex(w)}`));
-lines.push(`writel 0x0024574c ${hex(bInsn(0x24574c, MCTF_CAVE_ADDR, 0xe))}`);
+// VideoMctf Chroma-Only TNR + ISO 1600+ Strong Chroma TNR cave @ 0x2461e0 (hooked @ 0x24574c)
+const mctfHiCave = [];
+{
+  const emit = w => mctfHiCave.push(w >>> 0);
+  const pc = () => MCTF_HI_ADDR + mctfHiCave.length * 4;
+  emit(push(0x0003));                     // push {r0, r1}
+  emit(ldrImm(0, 5, 0x20));               // r0 = stock ADJ y_temporal_alpha0 (low at high ISO!)
+  // Force Luma TNR to 0% bypass (0xff on alpha0..3, 0 on y_strength_3d & 6 Luma enable flags)
+  emit(0xe3a030ff);                       // mov r3, #0xff
+  emit(0xe5853020); emit(0xe5853024); emit(0xe5853028); emit(0xe585302c);
+  emit(0xe3a03000);                       // mov r3, #0
+  emit(0xe5853174);                       // y_strength_3d = 0
+  emit(0xe2854902);                       // add r4, r5, #0x8000
+  emit(0xe5843198); emit(0xe58431bc); emit(0xe58432b8);
+  emit(0xe5843324); emit(0xe5843390); emit(0xe58433b4);
+  // If ADJ y_temporal_alpha0 <= 96 (ISO 1600+), halve Cb/Cr temporal_alpha0..3 for Strong Chroma TNR!
+  emit(cmpImm(0, 96));
+  const bhiDoneIdx = mctfHiCave.length; emit(0); // bhi done (ISO 100-800 -> stock Chroma TNR)
+  for (const off of [0x40, 0x44, 0x48, 0x4c, 0x60, 0x64, 0x68, 0x6c]) {
+    emit(ldrImm(1, 5, off));
+    emit(0xe1a010a1);                     // mov r1, r1, lsr #1  (alpha /= 2 -> Strong Chroma TNR)
+    emit(strImm(1, 5, off));
+  }
+  const donePc = pc();
+  mctfHiCave[bhiDoneIdx] = bInsn(MCTF_HI_ADDR + bhiDoneIdx * 4, donePc, 0x8); // bhi
+  emit(pop(0x0003));                      // pop {r0, r1}
+  emit(bInsn(pc(), 0x245760, 0xe));       // b 0x245760
+  console.log(`MCTF Chroma-TNR cave: ${mctfHiCave.length} words, ends @ ${hex(pc())} (limit ${hex(ISO_PARSE_ADDR)})`);
+  if (pc() > ISO_PARSE_ADDR) throw new Error("MCTF cave overflow!");
+}
+mctfHiCave.forEach((w, i) => lines.push(`writel ${hex(MCTF_HI_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x0024574c ${hex(bInsn(0x24574c, MCTF_HI_ADDR, 0xe))}`);
+
+// Unlock ISO 100..6400 in iq_video_iso parser (@ 0xc4cb4)
+const isoParseCave = [];
+{
+  const emit = w => isoParseCave.push(w >>> 0);
+  const pc = () => ISO_PARSE_ADDR + isoParseCave.length * 4;
+  emit(movImm(2, 0));                     // r2 = acc = 0
+  emit(0xe1a01006);                       // mov r1, r6 (char *str)
+  const loopPc = pc();
+  emit(0xe4d10001);                       // ldrb r0, [r1], #1
+  emit(cmpImm(0, 0));
+  const beqCheckIdx = isoParseCave.length; emit(0);
+  emit(subImm(0, 0, 0x30));               // r0 -= '0'
+  emit(cmpImm(0, 9));
+  const bhiFail1Idx = isoParseCave.length; emit(0);
+  emit(movImm(3, 10));
+  emit(0xe0020392);                       // mul r2, r2, r3
+  emit(0xe0822000);                       // add r2, r2, r0
+  emit(bInsn(pc(), loopPc, 0xe));         // b loop
+  const checkPc = pc();
+  isoParseCave[beqCheckIdx] = bInsn(ISO_PARSE_ADDR + beqCheckIdx * 4, checkPc, 0x0);
+  emit(cmpImm(2, 100));                   // min ISO 100 (0 dB native IMX377 floor)
+  const bloFail2Idx = isoParseCave.length; emit(0);
+  emit(movw(3, 6400));
+  emit(0xe1520003);                       // cmp r2, r3 (max ISO 6400)
+  const bhiFail3Idx = isoParseCave.length; emit(0);
+  emit(ldrImm(3, 4, 0));                  // r3 = [0x1b94374]
+  emit(0xe2833e13);                       // add r3, r3, #0x130
+  emit(0xe1c320b0);                       // strh r2, [r3]
+  emit(bInsn(pc(), 0xc4c8c, 0xe));        // b 0xc4c8c (apply ISO!)
+  const failPc = pc();
+  isoParseCave[bhiFail1Idx] = bInsn(ISO_PARSE_ADDR + bhiFail1Idx * 4, failPc, 0x8);
+  isoParseCave[bloFail2Idx] = bInsn(ISO_PARSE_ADDR + bloFail2Idx * 4, failPc, 0x3);
+  isoParseCave[bhiFail3Idx] = bInsn(ISO_PARSE_ADDR + bhiFail3Idx * 4, failPc, 0x8);
+  emit(0xe3e00000);                       // mvn r0, #0 (-1 invalid)
+  emit(0xe89da8f0);                       // ldmfd sp!, {r4-r7, fp, pc}
+  console.log(`ISO Parse cave: ${isoParseCave.length} words, ends @ ${hex(pc())} (limit ${hex(ISO_FIX_ADDR)})`);
+  if (pc() > ISO_FIX_ADDR) throw new Error("ISO Parse cave overflow!");
+}
+isoParseCave.forEach((w, i) => lines.push(`writel ${hex(ISO_PARSE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x000c4cb4 ${hex(bInsn(0xc4cb4, ISO_PARSE_ADDR, 0xe))}`);
+
+// True Fixed ISO lock (calls rec_connected_cam_fix_video_iso(1) @ 0x3ee94 after manual ISO set)
+const isoFixCave = [];
+{
+  const emit = w => isoFixCave.push(w >>> 0);
+  const pc = () => ISO_FIX_ADDR + isoFixCave.length * 4;
+  emit(movw(3, 0x4378));
+  emit(movt(3, 0x01b9));
+  emit(movImm(2, 1));
+  emit(0xe5c32205);                       // strb r2, [r3, #0x205] (manual ISO active)
+  emit(movImm(0, 1));                     // r0 = 1 (fix ISO!)
+  emit((0xeb000000 | (((0x3ee94 - (pc() + 8)) >> 2) & 0x00ffffff)) >>> 0); // bl 0x3ee94
+  emit(bInsn(pc(), 0x49668, 0xe));        // b 0x49668 (return)
+  console.log(`ISO Fix cave: ${isoFixCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("ISO Fix cave overflow!");
+}
+isoFixCave.forEach((w, i) => lines.push(`writel ${hex(ISO_FIX_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x000496c4 ${hex(bInsn(0x496c4, ISO_FIX_ADDR, 0xe))}`);
+lines.push(`writel 0x000496dc ${hex(bInsn(0x496dc, ISO_FIX_ADDR, 0xe))}`);
 
 // Spatial NR & Sharpening disables (race-safe order)
 for (const [addr, reg] of [

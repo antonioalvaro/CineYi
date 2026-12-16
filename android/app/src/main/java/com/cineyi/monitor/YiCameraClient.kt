@@ -93,7 +93,7 @@ enum class ShutterAngle(val label: String) {
     }
 }
 
-val YI_ISO_OPTIONS = listOf("auto", "400", "800", "1600", "3200", "6400")
+val YI_ISO_OPTIONS = listOf("auto", "100", "200", "400", "800", "1600", "3200", "6400")
 val YI_WB_OPTIONS = listOf("auto", "3000k", "5500k", "6500k", "native")
 val YI_EV_OPTIONS = listOf("-2.0", "-1.5", "-1.0", "-0.5", "0", "+0.5", "+1.0", "+1.5", "+2.0")
 val YI_MIC_OPTIONS = listOf("high", "low", "mute")
