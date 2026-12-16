@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineYi Mod Customizer</title>
+  <style>
+    :root { --bg: #111; --card: #1a1a1a; --border: #2c2c2c; --text: #eee; --muted: #999; --accent: #e53935; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.4; }
+    main { max-width: 900px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+    h1 { margin: 0; font-size: 1.25rem; }
+    h2 { margin: 0 0 10px; font-size: 1rem; color: #fff; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+    label.inline { flex-direction: row; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+    select, input[type="text"], input[type="number"] {
+      background: #0d0d0d; color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 6px 8px; font-size: 0.9rem;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    button {
+      background: #262626; color: var(--text); border: 1px solid #3a3a3a;
+      border-radius: 5px; padding: 7px 12px; cursor: pointer; font-size: 0.85rem;
+    }
+    button:hover { background: #333; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.primary:hover { filter: brightness(1.1); }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+    td input { width: 72px; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+    pre { background: #0a0a0a; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 180px; overflow: auto; font-size: 0.75rem; margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>CineYi Mod Customizer <span class="muted">Z18V13L_1.4.14 (RAM-only)</span></h1>
+        <div class="muted">Generates single-file <code>autoexec.ash</code> + shareable <code>.json</code> config for Web &amp; Android App.</div>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="btnDownloadUvc">Download Premade UVC .ash</button>
+        <button id="btnDownloadAsh" class="primary">Download autoexec.ash</button>
+      </div>
+    </header>
+
+    <!-- Saved Builds & JSON Import/Export -->
+    <section class="card">
+      <h2>Saved Builds &amp; Config (.json)</h2>
+      <div class="row">
+        <select id="savedSelect" style="min-width:240px"></select>
+        <input id="buildName" type="text" placeholder="Build name..." style="flex:1; min-width:180px" />
+        <button id="btnSaveBuild">Save Build</button>
+        <button id="btnDeleteBuild">Delete</button>
+      </div>
+      <div class="row" style="margin-bottom:0">
+        <button id="btnExportJson">Export .json</button>
+        <button id="btnImportJson">Import .json</button>
+        <input id="fileImportJson" type="file" accept=".json,application/json" hidden />
+        <span id="statusMsg" class="muted"></span>
+      </div>
+    </section>
+
+    <!-- Color Slots -->
+    <section class="card">
+      <h2>1. Color Profiles (2 Live Camera Slots)</h2>
+      <div class="grid2">
+        <label>
+          Flat Color Slot (Primary Gamut &amp; YUV Matrix)
+          <select id="flatSlot"></select>
+        </label>
+        <label>
+          Yi Color Slot (Secondary Tone Curve)
+          <select id="yiSlot"></select>
+        </label>
+      </div>
+    </section>
+
+    <!-- Noise Reduction & Sharpening -->
+    <section class="card">
+      <h2>2. Noise Reduction &amp; Sharpening</h2>
+      <div class="row">
+        <span class="muted">Quick Presets:</span>
+        <button data-nr-preset="zero">Super 8 Zero-NR</button>
+        <button data-nr-preset="chroma1600">CineYi Chroma-Only (ISO 1600+)</button>
+        <button data-nr-preset="stock">Stock Yi NR</button>
+      </div>
+      <div class="grid2">
+        <label>
+          Luma TNR: <strong id="lblLumaTnr"></strong>
+          <input id="lumaTnr" type="range" min="0" max="3" step="1" />
+        </label>
+        <label>
+          Chroma TNR: <strong id="lblChromaTnr"></strong>
+          <input id="chromaTnr" type="range" min="0" max="3" step="1" />
+        </label>
+        <label>
+          Spatial NR: <strong id="lblSpatialNr"></strong>
+          <input id="spatialNr" type="range" min="0" max="1" step="1" />
+        </label>
+        <label>
+          Digital Sharpening: <strong id="lblSharpening"></strong>
+          <input id="sharpening" type="range" min="0" max="1" step="1" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Encoding: GOP, Bitrate, FPS -->
+    <section class="card">
+      <h2>3. Bitrate, GOP &amp; Framerates</h2>
+      <div class="grid2">
+        <label>
+          Bitrate Preset
+          <select id="bitratePreset">
+            <option value="cineyi_max">CineYi Max (190 / 175 Mbps)</option>
+            <option value="balanced">Balanced (120 / 100 Mbps)</option>
+            <option value="stock">Stock Yi Bitrates</option>
+          </select>
+        </label>
+        <label>
+          High / ALL-I GOP (N)
+          <input id="gopHigh" type="number" min="1" max="60" />
+        </label>
+        <label>
+          Medium / GOP (N)
+          <input id="gopMed" type="number" min="1" max="60" />
+        </label>
+        <label>
+          Low / Lite GOP (N)
+          <input id="gopLow" type="number" min="1" max="60" />
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px; margin-bottom:0">
+        <label class="inline">
+          <input id="trueIntegerFps" type="checkbox" />
+          True Integer FPS (24.000 / 30.000 / 60.000 + 4000×3008 &amp; 2.7K 4:3 @ 24p)
+        </label>
+      </div>
+      <details>
+        <summary>Optional Per-Resolution Bitrate Overrides (Mbps)</summary>
+        <table>
+          <thead><tr><th>Resolution</th><th>High / Med (Mbps)</th><th>Low / Lite (Mbps)</th></tr></thead>
+          <tbody id="bitrateOverridesBody"></tbody>
+        </table>
+      </details>
+    </section>
+
+    <!-- Hardware & Audio -->
+    <section class="card">
+      <h2>4. Hardware, Viewfinder &amp; Audio</h2>
+      <div class="grid2">
+        <div>
+          <label class="inline" style="margin-bottom:8px">
+            <input id="doubleTap1to1" type="checkbox" />
+            Double-Tap LCD 1:1 Focus Punch-In (auto-resets on REC)
+          </label>
+          <label class="inline" style="margin-bottom:8px">
+            <input id="lcdDesqueeze" type="checkbox" />
+            Internal LCD 1.33× Desqueeze (Video Rotate toggle)
+          </label>
+          <label>
+            Wi-Fi Live Preview Stream
+            <select id="vfMode">
+              <option value="hd_6m">HD 1280×960 @ 6 Mbps (Standby) + 960×720 @ 3.5 Mbps (REC)</option>
+              <option value="stock">Stock Yi Preview</option>
+            </select>
+          </label>
+        </div>
+        <div>
+          <div class="grid2">
+            <label>
+              Audio Codec
+              <select id="audioCodec">
+                <option value="aac">AAC-LC (48 kHz Stereo)</option>
+              </select>
+            </label>
+            <label>
+              Audio Bitrate (kbps)
+              <select id="audioBitrate">
+                <option value="320">320 kbps</option>
+                <option value="256">256 kbps</option>
+                <option value="192">192 kbps</option>
+                <option value="128">128 kbps</option>
+              </select>
+            </label>
+          </div>
+          <label class="inline" style="margin-top:8px">
+            <input id="audioEqBypass" type="checkbox" />
+            Audio EQ Bypass (Flat Response)
+          </label>
+          <label class="inline" style="margin-top:6px">
+            <input id="audioFixedPga" type="checkbox" />
+            Disable ALC5633 Hardware AGC (Fixed Analog PGA)
+          </label>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:10px">
+        Always-on CineYi core: 10-bit HEVC Main 10, True Fixed ISO (100–6400 + Extended 12800), Native FOV Tele-Converter, USB MSC mode.
+      </div>
+    </section>
+
+    <!-- Live Output Summary -->
+    <section class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:4px">
+        <h2 style="margin:0">Generated <code>autoexec.ash</code> Preview</h2>
+        <span id="ashStats" class="muted mono"></span>
+      </div>
+      <pre id="ashPreview" class="mono"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
