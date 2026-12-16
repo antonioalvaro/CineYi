@@ -1179,16 +1179,16 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
     private fun cycleTeleConverter() {
         val maxStep = maxTeleStepForPreset(currentPreset)
         if (maxStep == 0) return
-        val prev = teleConverterStep
-        val next = if (prev >= maxStep) 0 else prev + 1
-        // Camera teleCave cycles 0 -> 1 -> 2 -> 0 on each trigger; send exact step count!
-        val clicks = (next - prev + 3) % 3
+        val next = if (teleConverterStep >= maxStep) 0 else teleConverterStep + 1
         teleConverterStep = next
         focusZoomEnabled = false
         syncAllUi()
-        for (i in 0 until clicks) {
-            mainHandler.postDelayed({ yiClient.setSetting("video_stamp", "off") }, i * 200L)
+        val fov = when (next) {
+            1 -> "medium"
+            2 -> "narrow"
+            else -> "wide"
         }
+        yiClient.setSetting("fov", fov)
     }
 
     private fun cycleVideoQuality() {
