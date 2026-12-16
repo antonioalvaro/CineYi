@@ -63,6 +63,7 @@ const DESQ_TOG_ADDR   = 0x2461b8; // settings_set_image_rotate hook (@ 0xcab54)
 const MCTF_HI_ADDR    = 0x2461e0; // Chroma-Only TNR + ISO 1600+ Strong Chroma boost
 const ISO_PARSE_ADDR  = 0x246290; // Unlock 100..6400 in iq_video_iso (@ 0xc4cb4)
 const ISO_FIX_ADDR    = 0x246300; // True Fixed ISO lock via rec_connected_cam_fix_video_iso(1)
+const DGAIN_CAVE_ADDR = 0x246320; // Dgain=1.0x (0dB) for 100..6400, Dgain=2.0x (+1 stop) for 12800!
 const YUV_CAVE_ADDR  = 0x241960; // BT.2020 Full-Range RGB->YUV Matrix cave
 
 // --- 1A. Official Apple Log Tone Curve (256 x uint16, 12-bit 0..4095) ---
@@ -625,8 +626,8 @@ const isoParseCave = [];
   isoParseCave[beqCheckIdx] = bInsn(ISO_PARSE_ADDR + beqCheckIdx * 4, checkPc, 0x0);
   emit(cmpImm(2, 100));                   // min ISO 100 (0 dB native IMX377 floor)
   const bloFail2Idx = isoParseCave.length; emit(0);
-  emit(movw(3, 6400));
-  emit(0xe1520003);                       // cmp r2, r3 (max ISO 6400)
+  emit(movw(3, 12800));
+  emit(0xe1520003);                       // cmp r2, r3 (max Extended ISO 12800)
   const bhiFail3Idx = isoParseCave.length; emit(0);
   emit(ldrImm(3, 4, 0));                  // r3 = [0x1b94374]
   emit(0xe2833e13);                       // add r3, r3, #0x130
@@ -662,6 +663,36 @@ const isoFixCave = [];
 isoFixCave.forEach((w, i) => lines.push(`writel ${hex(ISO_FIX_ADDR + i * 4)} ${hex(w)}`));
 lines.push(`writel 0x000496c4 ${hex(bInsn(0x496c4, ISO_FIX_ADDR, 0xe))}`);
 lines.push(`writel 0x000496dc ${hex(bInsn(0x496dc, ISO_FIX_ADDR, 0xe))}`);
+// Allow >= 6400 (including Extended ISO 12800) to use 6400 (36 dB) analog table in rec_connected_cam_set_video_iso
+lines.push("writel 0x000495e8 0x2a000044"); // beq 0x49700 -> bhs 0x49700
+
+// Clean Dgain lock + Extended ISO 12800 (+1 stop 12-bit ISP push) @ 0x246320 (hooked @ 0x3ef68)
+const dgainCave = [];
+{
+  const emit = w => dgainCave.push(w >>> 0);
+  const pc = () => DGAIN_CAVE_ADDR + dgainCave.length * 4;
+  // On entry: ip = iso (100..12800), s15 = (float)iso, s14 = 100.0f
+  emit(movw(0, 6400));
+  emit(0xe15c0000);                       // cmp ip, #6400
+  emit(0x93a00a01);                       // movls r0, #0x1000 (4096 = 1.0x = 0 dB Dgain)
+  emit(0x83a00a02);                       // movhi r0, #0x2000 (8192 = 2.0x = +1 stop Dgain for 12800!)
+  emit(0xe50b0024);                       // str r0, [fp, #-0x24] (set Dgain!)
+  const blsNormIdx = dgainCave.length; emit(0); // bls norm_div
+  // Extended ISO 12800: clamp analog AgcGain to 64.0f (6400) since Dgain provides +1 stop!
+  emit(movw(0, 6400));
+  emit(0xee070a90);                       // vmov s15, r0
+  emit(0xeef87a67);                       // vcvt.f32.s32 s15, s15
+  const normPc = pc();
+  dgainCave[blsNormIdx] = bInsn(DGAIN_CAVE_ADDR + blsNormIdx * 4, normPc, 0x9); // bls
+  emit(0xeec77a87);                       // vdiv.f32 s15, s15, s14 (AgcGain = iso / 100.0f)
+  emit(0xed4b7a0a);                       // vstr s15, [fp, #-0x28] (store AgcGain)
+  emit(movw(0, 0x0a50));                  // restore r0 = 0xa50 (clobbered above)
+  emit(bInsn(pc(), 0x3ef70, 0xe));        // b 0x3ef70 (bl 0x3a9c74)
+  console.log(`Dgain/ExtISO cave: ${dgainCave.length} words, ends @ ${hex(pc())} (limit 0x246474)`);
+  if (pc() > 0x246474) throw new Error("Dgain cave overflow!");
+}
+dgainCave.forEach((w, i) => lines.push(`writel ${hex(DGAIN_CAVE_ADDR + i * 4)} ${hex(w)}`));
+lines.push(`writel 0x0003ef68 ${hex(bInsn(0x3ef68, DGAIN_CAVE_ADDR, 0xe))}`);
 
 // Spatial NR & Sharpening disables (race-safe order)
 for (const [addr, reg] of [
