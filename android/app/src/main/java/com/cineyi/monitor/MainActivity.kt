@@ -1393,6 +1393,13 @@ class MainActivity : AppCompatActivity(), YiCameraClient.Listener {
                 statusText.text = msg
                 pStatusFooter.text = msg
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                if (msg.contains("Uploaded", ignoreCase = true) || msg.contains("Reboot", ignoreCase = true)) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Update Complete")
+                        .setMessage("autoexec.ash has been written to the camera.\n\nPlease manually reboot the camera (power OFF then ON), even if the screen still says \"Receiving Firmware...\".")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
             }
         }
     }

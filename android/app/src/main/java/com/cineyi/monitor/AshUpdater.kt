@@ -120,7 +120,8 @@ class AshUpdater(private val context: Context) {
     }
 
     private fun downloadText(urlStr: String, net: Network?): String {
-        val url = URL(urlStr)
+        val sep = if (urlStr.contains("?")) "&" else "?"
+        val url = URL("$urlStr${sep}t=${System.currentTimeMillis()}")
         val conn = (if (net != null) net.openConnection(url) else url.openConnection()) as HttpURLConnection
         conn.instanceFollowRedirects = true
         conn.connectTimeout = 10000
