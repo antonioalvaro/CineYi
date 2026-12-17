@@ -535,7 +535,7 @@ export function generateAutoexecAsh(userCfg = {}) {
     const emit = w => dgainCave.push(w >>> 0);
     const pc = () => DGAIN_CAVE_ADDR + dgainCave.length * 4;
     emit(movw(0, 6400)); emit(0xe15c0000);
-    emit(0x93a00a01); emit(0x83a00a02); emit(0xe50b0024);
+    emit(0x93a00a01); emit(0x83a00a02); emit(0xe50b0038);
     const bls = dgainCave.length; emit(0);
     emit(movw(0, 6400)); emit(0xee070a90); emit(0xeef87a67);
     dgainCave[bls] = bInsn(DGAIN_CAVE_ADDR + bls * 4, pc(), 0x9);

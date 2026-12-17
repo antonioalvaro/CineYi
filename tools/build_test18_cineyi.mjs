@@ -639,7 +639,7 @@ const dgainCave = [];
   emit(0xe15c0000);                       // cmp ip, #6400
   emit(0x93a00a01);                       // movls r0, #0x1000 (4096 = 1.0x = 0 dB Dgain)
   emit(0x83a00a02);                       // movhi r0, #0x2000 (8192 = 2.0x = +1 stop Dgain for 12800!)
-  emit(0xe50b0024);                       // str r0, [fp, #-0x24] (set Dgain!)
+  emit(0xe50b0038);                       // str r0, [fp, #-0x38] (AMBA_AE_INFO_s.Dgain @ +0x0c!)
   const blsNormIdx = dgainCave.length; emit(0); // bls norm_div
   // Extended ISO 12800: clamp analog AgcGain to 64.0f (6400) since Dgain provides +1 stop!
   emit(movw(0, 6400));
