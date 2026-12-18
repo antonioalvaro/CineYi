@@ -3,218 +3,783 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CineYi Mod Customizer</title>
+  <title>CineYi — Customize your YI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
-    :root { --bg: #111; --card: #1a1a1a; --border: #2c2c2c; --text: #eee; --muted: #999; --accent: #e53935; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.4; }
-    main { max-width: 900px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-    h1 { margin: 0; font-size: 1.25rem; }
-    h2 { margin: 0 0 10px; font-size: 1rem; color: #fff; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
-    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 10px; }
-    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
-    label.inline { flex-direction: row; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
-    select, input[type="text"], input[type="number"] {
-      background: #0d0d0d; color: var(--text); border: 1px solid var(--border);
-      border-radius: 5px; padding: 6px 8px; font-size: 0.9rem;
+    :root {
+      --bg: #050505;
+      --surface: #0e0e0e;
+      --surface-2: #161616;
+      --border: #262626;
+      --border-strong: #383838;
+      --text: #f2f2f2;
+      --muted: #7a7a7a;
+      --muted-2: #525252;
+      --pill-bg: #d9d9d9;
+      --pill-hover: #ffffff;
+      --pill-text: #0a0a0a;
+      --accent-red: #e03c31;
+      --max-w: 1120px;
     }
-    input[type="range"] { width: 100%; accent-color: var(--accent); }
-    button {
-      background: #262626; color: var(--text); border: 1px solid #3a3a3a;
-      border-radius: 5px; padding: 7px 12px; cursor: pointer; font-size: 0.85rem;
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    button:hover { background: #333; }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-    button.primary:hover { filter: brightness(1.1); }
-    .muted { color: var(--muted); font-size: 0.82rem; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
-    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); }
-    td input { width: 72px; }
-    details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
-    pre { background: #0a0a0a; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 180px; overflow: auto; font-size: 0.75rem; margin: 8px 0 0; }
+
+    a { color: inherit; text-decoration: none; }
+
+    /* --- Top Navigation --- */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(5, 5, 5, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid #161616;
+    }
+    .topbar-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      font-weight: 500;
+      color: var(--text);
+    }
+    .brand-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-red);
+      box-shadow: 0 0 8px rgba(224, 60, 49, 0.7);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--text);
+    }
+    .nav-links a.active {
+      font-weight: 500;
+    }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+    }
+    .nav-gh {
+      color: var(--muted);
+      transition: color 0.15s;
+    }
+    .nav-gh:hover { color: var(--text); }
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .btn-pill.light {
+      background: var(--text);
+      color: #050505;
+    }
+    .btn-pill.light:hover { background: #ffffff; }
+    .btn-pill.dark {
+      background: #141414;
+      color: var(--text);
+      border-color: #2b2b2b;
+    }
+    .btn-pill.dark:hover {
+      background: #1f1f1f;
+      border-color: #444;
+    }
+
+    /* --- Main Container --- */
+    .container {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* --- Hero --- */
+    .hero {
+      padding: 72px 0 64px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      font-size: clamp(38px, 5.5vw, 56px);
+      font-weight: 400;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      margin-bottom: 24px;
+    }
+    .hero-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 32px;
+      flex-wrap: wrap;
+    }
+    .hero-sub {
+      max-width: 520px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* --- Project Bar (3 columns) --- */
+    .project-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      margin: 24px 0 56px;
+    }
+    .bar-field {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border-strong);
+      padding: 10px 0;
+      color: var(--muted);
+      font-size: 14px;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .bar-field:hover,
+    .bar-field:focus-within {
+      border-bottom-color: var(--text);
+      color: var(--text);
+    }
+    .bar-field input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      width: 100%;
+    }
+    .bar-field input::placeholder { color: var(--muted); }
+    .bar-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--border-strong);
+      padding: 10px 0;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .bar-btn:hover {
+      border-bottom-color: var(--text);
+      color: var(--text);
+    }
+    .bar-btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      flex-shrink: 0;
+    }
+
+    /* --- Sections --- */
+    .section {
+      margin-bottom: 64px;
+    }
+    .section-title {
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      margin-bottom: 24px;
+    }
+    .sub-title {
+      font-size: 16px;
+      font-weight: 400;
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+    .band-title {
+      font-size: 14px;
+      font-weight: 400;
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 28px 32px;
+      margin-bottom: 36px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px 28px;
+    }
+
+    /* --- Control Row (Label left, crisp light select right, 1px bottom line) --- */
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 0 4px;
+      min-height: 32px;
+    }
+    .ctrl-label {
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ctrl-select-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+    .ctrl-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background: var(--pill-bg);
+      color: var(--pill-text);
+      border: none;
+      border-radius: 1px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 3px 26px 3px 12px;
+      min-width: 148px;
+      text-align: right;
+      text-align-last: right;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .ctrl-select.compact {
+      min-width: 132px;
+    }
+    .ctrl-select:hover { background: var(--pill-hover); }
+    .ctrl-select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .ctrl-select-wrap::after {
+      content: "";
+      position: absolute;
+      right: 9px;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid #111;
+      border-bottom: 1.5px solid #111;
+      transform: translateY(-65%) rotate(45deg);
+      pointer-events: none;
+    }
+
+    .legend {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    /* --- Footer CTA --- */
+    .footer-cta {
+      border-top: 1px solid #161616;
+      padding: 64px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .footer-cta h2 {
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .footer-cta p {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .footer-bottom {
+      border-top: 1px solid #141414;
+      padding: 20px 0 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--muted-2);
+    }
+
+    /* --- Modal (Load Project / Presets / JSON) --- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      width: 100%;
+      max-width: 540px;
+      padding: 24px;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    .modal-head h3 {
+      font-size: 18px;
+      font-weight: 500;
+    }
+    .modal-close {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 20px;
+      cursor: pointer;
+    }
+    .modal-close:hover { color: var(--text); }
+    .modal-group {
+      margin-bottom: 20px;
+    }
+    .modal-group-title {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .preset-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    .preset-item-title {
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .preset-item-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .preset-actions {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .mini-btn {
+      background: var(--pill-bg);
+      color: var(--pill-text);
+      border: none;
+      border-radius: 2px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .mini-btn:hover { background: #fff; }
+    .mini-btn.ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+    }
+    .mini-btn.ghost:hover { color: var(--text); border-color: var(--text); }
+    .modal-footer {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* --- Toast --- */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #181818;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 4px;
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 200;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 900px) {
+      .nav-links { display: none; }
+      .project-bar, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <h1>CineYi Mod Customizer <span class="muted">Z18V13L_1.4.14 (RAM-only)</span></h1>
-        <div class="muted">Generates single-file <code>autoexec.ash</code> + shareable <code>.json</code> config for Web &amp; Android App.</div>
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#" class="brand">
+        <span class="brand-dot"></span>
+        <span>CINEYI</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#monitor">Monitor</a>
+        <a href="#idsp">IDSP Pipeline</a>
+        <a href="#workflow">Resolve &amp; Workflow</a>
+        <a href="#install">Install</a>
+        <a href="#" class="active">Customizer</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="nav-gh" href="https://github.com/antonioalvaro/CineYi" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <a class="btn-pill light" href="https://github.com/antonioalvaro/CineYi/releases" target="_blank" rel="noreferrer">Download APK ↗</a>
       </div>
-      <div class="row" style="margin:0">
-        <button id="btnDownloadUvc">Download Premade UVC .ash</button>
-        <button id="btnDownloadAsh" class="primary">Download autoexec.ash</button>
-      </div>
-    </header>
+    </div>
+  </header>
 
-    <!-- Saved Builds & JSON Import/Export -->
-    <section class="card">
-      <h2>Saved Builds &amp; Config (.json)</h2>
-      <div class="row">
-        <select id="savedSelect" style="min-width:240px"></select>
-        <input id="buildName" type="text" placeholder="Build name..." style="flex:1; min-width:180px" />
-        <button id="btnSaveBuild">Save Build</button>
-        <button id="btnDeleteBuild">Delete</button>
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="eyebrow">
+        <span class="brand-dot"></span>
+        <span>YI 4K+ (AMBARELLA H2 · IMX377)</span>
       </div>
-      <div class="row" style="margin-bottom:0">
-        <button id="btnExportJson">Export .json</button>
-        <button id="btnImportJson">Import .json</button>
-        <input id="fileImportJson" type="file" accept=".json,application/json" hidden />
-        <span id="statusMsg" class="muted"></span>
-      </div>
-    </section>
-
-    <!-- Color Slots -->
-    <section class="card">
-      <h2>1. Color Profiles (2 Live Camera Slots)</h2>
-      <div class="grid2">
-        <label>
-          Flat Color Slot (Primary Gamut &amp; YUV Matrix)
-          <select id="flatSlot"></select>
-        </label>
-        <label>
-          Yi Color Slot (Secondary Tone Curve)
-          <select id="yiSlot"></select>
-        </label>
-      </div>
-    </section>
-
-    <!-- Noise Reduction & Sharpening -->
-    <section class="card">
-      <h2>2. Noise Reduction &amp; Sharpening</h2>
-      <div class="row">
-        <span class="muted">Quick Presets:</span>
-        <button data-nr-preset="zero">Super 8 Zero-NR</button>
-        <button data-nr-preset="chroma1600">CineYi Chroma-Only (ISO 1600+)</button>
-        <button data-nr-preset="stock">Stock Yi NR</button>
-      </div>
-      <div class="grid2">
-        <label>
-          Luma TNR: <strong id="lblLumaTnr"></strong>
-          <input id="lumaTnr" type="range" min="0" max="3" step="1" />
-        </label>
-        <label>
-          Chroma TNR: <strong id="lblChromaTnr"></strong>
-          <input id="chromaTnr" type="range" min="0" max="3" step="1" />
-        </label>
-        <label>
-          Spatial NR: <strong id="lblSpatialNr"></strong>
-          <input id="spatialNr" type="range" min="0" max="1" step="1" />
-        </label>
-        <label>
-          Digital Sharpening: <strong id="lblSharpening"></strong>
-          <input id="sharpening" type="range" min="0" max="1" step="1" />
-        </label>
-      </div>
-    </section>
-
-    <!-- Encoding: GOP, Bitrate, FPS -->
-    <section class="card">
-      <h2>3. Bitrate, GOP &amp; Framerates</h2>
-      <div class="grid2">
-        <label>
-          Bitrate Preset
-          <select id="bitratePreset">
-            <option value="cineyi_max">CineYi Max (190 / 175 Mbps)</option>
-            <option value="balanced">Balanced (120 / 100 Mbps)</option>
-            <option value="stock">Stock Yi Bitrates</option>
-          </select>
-        </label>
-        <label>
-          High / ALL-I GOP (N)
-          <input id="gopHigh" type="number" min="1" max="60" />
-        </label>
-        <label>
-          Medium / GOP (N)
-          <input id="gopMed" type="number" min="1" max="60" />
-        </label>
-        <label>
-          Low / Lite GOP (N)
-          <input id="gopLow" type="number" min="1" max="60" />
-        </label>
-      </div>
-      <div class="row" style="margin-top:10px; margin-bottom:0">
-        <label class="inline">
-          <input id="trueIntegerFps" type="checkbox" />
-          True Integer FPS (24.000 / 30.000 / 60.000 + 4000×3008 &amp; 2.7K 4:3 @ 24p)
-        </label>
-      </div>
-      <details>
-        <summary>Optional Per-Resolution Bitrate Overrides (Mbps)</summary>
-        <table>
-          <thead><tr><th>Resolution</th><th>High / Med (Mbps)</th><th>Low / Lite (Mbps)</th></tr></thead>
-          <tbody id="bitrateOverridesBody"></tbody>
-        </table>
-      </details>
-    </section>
-
-    <!-- Hardware & Audio -->
-    <section class="card">
-      <h2>4. Hardware, Viewfinder &amp; Audio</h2>
-      <div class="grid2">
-        <div>
-          <label class="inline" style="margin-bottom:8px">
-            <input id="doubleTap1to1" type="checkbox" />
-            Double-Tap LCD 1:1 Focus Punch-In (auto-resets on REC)
-          </label>
-          <label class="inline" style="margin-bottom:8px">
-            <input id="lcdDesqueeze" type="checkbox" />
-            Internal LCD 1.33× Desqueeze (Video Rotate toggle)
-          </label>
-          <label>
-            Wi-Fi Live Preview Stream
-            <select id="vfMode">
-              <option value="hd_6m">HD 1280×960 @ 6 Mbps (Standby) + 960×720 @ 3.5 Mbps (REC)</option>
-              <option value="stock">Stock Yi Preview</option>
-            </select>
-          </label>
+      <h1>Customize your YI</h1>
+      <div class="hero-row">
+        <p class="hero-sub">
+          Unlock the full potential of the Yi 4K+ action camera, and turn it into a Super 8 sized cinema beast. Build your RAM-only <code style="color:#bbb">autoexec.ash</code> with custom color, NR, bitrates, and HUD triggers.
+        </p>
+        <div class="hero-cta">
+          <a class="btn-pill light" href="https://github.com/antonioalvaro/CineYi#readme" target="_blank" rel="noreferrer">Quick Install Guide →</a>
+          <a class="btn-pill dark" href="https://github.com/antonioalvaro/CineYi/releases" target="_blank" rel="noreferrer">Download Android APK ↗</a>
         </div>
+      </div>
+    </section>
+
+    <!-- Project Bar -->
+    <section class="project-bar">
+      <label class="bar-field">
+        <input id="projectName" type="text" placeholder="Project name:" value="CineYi Default" />
+      </label>
+      <button id="btnOpenModal" class="bar-btn" type="button">
+        <span>Load Project</span>
+        <svg viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+      </button>
+      <button id="btnDownloadAsh" class="bar-btn" type="button">
+        <span>Download updated ash</span>
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </button>
+    </section>
+
+    <!-- A/V Section -->
+    <section class="section">
+      <h2 class="section-title">A/V</h2>
+      <div class="grid-2">
         <div>
-          <div class="grid2">
-            <label>
-              Audio Codec
-              <select id="audioCodec">
-                <option value="aac">AAC-LC (48 kHz Stereo)</option>
-              </select>
-            </label>
-            <label>
-              Audio Bitrate (kbps)
-              <select id="audioBitrate">
-                <option value="320">320 kbps</option>
-                <option value="256">256 kbps</option>
-                <option value="192">192 kbps</option>
-                <option value="128">128 kbps</option>
-              </select>
-            </label>
+          <h3 class="sub-title">Color</h3>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Flat</span>
+            <span class="ctrl-select-wrap"><select id="flatSlot" class="ctrl-select"></select></span>
           </div>
-          <label class="inline" style="margin-top:8px">
-            <input id="audioEqBypass" type="checkbox" />
-            Audio EQ Bypass (Flat Response)
-          </label>
-          <label class="inline" style="margin-top:6px">
-            <input id="audioFixedPga" type="checkbox" />
-            Disable ALC5633 Hardware AGC (Fixed Analog PGA)
-          </label>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Yi Color</span>
+            <span class="ctrl-select-wrap"><select id="yiSlot" class="ctrl-select"></select></span>
+          </div>
+        </div>
+        <div>
+          <h3 class="sub-title">Audio</h3>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Adaptive Gain</span>
+            <span class="ctrl-select-wrap">
+              <select id="adaptiveGain" class="ctrl-select">
+                <option value="off">OFF</option>
+                <option value="on">Stock ALC</option>
+              </select>
+            </span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Audio EQ</span>
+            <span class="ctrl-select-wrap">
+              <select id="audioEq" class="ctrl-select">
+                <option value="off">OFF</option>
+                <option value="on">Stock EQ</option>
+              </select>
+            </span>
+          </div>
         </div>
       </div>
-      <div class="muted" style="margin-top:10px">
-        Always-on CineYi core: 10-bit HEVC Main 10, True Fixed ISO (100–6400 + Extended 12800), Native FOV Tele-Converter, USB MSC mode.
+
+      <h3 class="sub-title">Details</h3>
+      <div class="grid-2" style="margin-bottom:24px;">
+        <div class="ctrl-row">
+          <span class="ctrl-label">Digital Sharpening (Global)</span>
+          <span class="ctrl-select-wrap">
+            <select id="sharpening" class="ctrl-select">
+              <option value="off">OFF</option>
+              <option value="on">ON (Stock)</option>
+            </select>
+          </span>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-label">Spatial NR (Global)</span>
+          <span class="ctrl-select-wrap">
+            <select id="spatialNr" class="ctrl-select">
+              <option value="off">OFF</option>
+              <option value="on">ON (Stock)</option>
+            </select>
+          </span>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <div class="band-title">ISO 100-400</div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Luma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_luma_low" class="ctrl-select compact"></select></span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Chroma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_chroma_low" class="ctrl-select compact"></select></span>
+          </div>
+        </div>
+        <div>
+          <div class="band-title">ISO 800-1600</div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Luma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_luma_mid" class="ctrl-select compact"></select></span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Chroma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_chroma_mid" class="ctrl-select compact"></select></span>
+          </div>
+        </div>
+        <div>
+          <div class="band-title">ISO 3200+</div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Luma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_luma_hi" class="ctrl-select compact"></select></span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Chroma Temporal NR</span>
+            <span class="ctrl-select-wrap"><select id="tnr_chroma_hi" class="ctrl-select compact"></select></span>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Live Output Summary -->
-    <section class="card">
-      <div class="row" style="justify-content:space-between; margin-bottom:4px">
-        <h2 style="margin:0">Generated <code>autoexec.ash</code> Preview</h2>
-        <span id="ashStats" class="muted mono"></span>
+    <!-- Encoder Section -->
+    <section class="section">
+      <h2 class="section-title">Encoder</h2>
+      <div class="grid-2">
+        <div>
+          <h3 class="sub-title">Video</h3>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Codec</span>
+            <span class="ctrl-select-wrap">
+              <select id="videoCodec" class="ctrl-select">
+                <option value="hevc">H265 / HEVC</option>
+                <option value="h264">H264 / AVC</option>
+              </select>
+            </span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Bit Depth</span>
+            <span class="ctrl-select-wrap">
+              <select id="bitDepth" class="ctrl-select">
+                <option value="10">10bit</option>
+                <option value="8">8bit</option>
+              </select>
+            </span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Framerate</span>
+            <span class="ctrl-select-wrap">
+              <select id="framerate" class="ctrl-select">
+                <option value="non_fractional">Non fractionals</option>
+                <option value="fractional">Fractionals (Stock)</option>
+              </select>
+            </span>
+          </div>
+        </div>
+        <div>
+          <h3 class="sub-title">Audio</h3>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Codec</span>
+            <span class="ctrl-select-wrap">
+              <select id="audioCodec" class="ctrl-select">
+                <option value="aac">Embed AAC</option>
+              </select>
+            </span>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-label">Bitrate</span>
+            <span class="ctrl-select-wrap">
+              <select id="audioBitrate" class="ctrl-select">
+                <option value="320">320 Kbps</option>
+                <option value="256">256 Kbps</option>
+                <option value="192">192 Kbps</option>
+                <option value="128">128 Kbps</option>
+              </select>
+            </span>
+          </div>
+        </div>
       </div>
-      <pre id="ashPreview" class="mono"></pre>
+
+      <h3 class="sub-title">Bitrates</h3>
+      <div id="bitratesGrid" class="grid-3"></div>
+      <p class="legend">
+        Max (190Mbps / 200Mbps 2.7K OG), High (175Mbps), Medium (120Mbps), Low (100Mbps), LQ (75Mbps), Proxy (50Mbps)<br />
+        ALL-I (N=1), Short GOP (N=8), Long GOP (N=24)
+      </p>
     </section>
+
+    <!-- HUD Mapping Section -->
+    <section class="section">
+      <h2 class="section-title">HUD Mapping</h2>
+      <h3 class="sub-title">Monitoring features</h3>
+      <div class="ctrl-row">
+        <span class="ctrl-label">MF Assistant (1:1)</span>
+        <span class="ctrl-select-wrap"><select id="hudMf" class="ctrl-select"></select></span>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-label">1.33x Desqueeze</span>
+        <span class="ctrl-select-wrap"><select id="hudDesq" class="ctrl-select"></select></span>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-label">Wi-Fi Live Preview</span>
+        <span class="ctrl-select-wrap">
+          <select id="hudWifi" class="ctrl-select">
+            <option value="hd_6m">HD 6M / 3.5M Rec</option>
+            <option value="stock">Stock</option>
+          </select>
+        </span>
+      </div>
+    </section>
+
+    <!-- Footer CTA -->
+    <section class="footer-cta">
+      <div>
+        <h2>Open-source Digital Super 8.</h2>
+        <p>Built for Xiaoyi Yi 4K+. Zero firmware risk.</p>
+      </div>
+      <div class="hero-cta">
+        <a class="btn-pill light" href="https://github.com/antonioalvaro/CineYi/releases" target="_blank" rel="noreferrer">Download Android APK ↗</a>
+        <a class="btn-pill dark" href="https://github.com/antonioalvaro/CineYi" target="_blank" rel="noreferrer">GitHub Repo ↗</a>
+      </div>
+    </section>
+
+    <footer class="footer-bottom">
+      <span class="brand" style="font-size:11px;"><span class="brand-dot"></span>CINEYI</span>
+      <span>github.com/antonioalvaro/CineYi ↗</span>
+    </footer>
   </main>
+
+  <!-- Load Project / Presets Modal -->
+  <div id="projectModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Load / Save Project</h3>
+        <button id="btnCloseModal" class="modal-close" type="button">&times;</button>
+      </div>
+
+      <div class="modal-group">
+        <div class="modal-group-title">Premade Presets</div>
+        <div id="premadeList" class="preset-list"></div>
+      </div>
+
+      <div class="modal-group">
+        <div class="modal-group-title">Saved Browser Builds</div>
+        <div id="savedList" class="preset-list"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnSaveBrowser" class="mini-btn" type="button">Save Current Build</button>
+        <button id="btnExportJson" class="mini-btn ghost" type="button">Export .json</button>
+        <button id="btnImportJson" class="mini-btn ghost" type="button">Import .json</button>
+        <input id="fileImportJson" type="file" accept=".json,application/json" style="display:none" />
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
 
   <script type="module" src="./app.js"></script>
 </body>

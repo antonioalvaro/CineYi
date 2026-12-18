@@ -2,280 +2,370 @@ import {
   DEFAULT_CONFIG,
   BUILTIN_PRESETS,
   COLOR_PROFILES,
-  BITRATE_GROUPS,
-  generateAutoexecAsh,
+  BITRATE_TIERS,
+  GOP_MODES,
+  RES_ROWS,
+  HUD_TRIGGERS,
+  generateCineYiAsh,
   generateUvcAsh,
 } from "./cineyi_generator.js";
 
-const STORAGE_KEY = "cineyi_customizer_builds_v1";
-const LUMA_LABELS = ["0 — Off (Pure Grain)", "1 — Light", "2 — Medium", "3 — Stock Yi"];
-const CHROMA_LABELS = ["0 — Off (Zero-NR)", "1 — Stock Yi", "2 — ISO 1600+ Strong", "3 — Always Strong"];
-const ONOFF_LABELS = ["Off", "Stock Yi"];
+const STORAGE_KEY = "cineyi_saved_builds_v2";
+const TNR_LEVELS = [
+  { value: "off", label: "OFF" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+];
 
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 
-let savedBuilds = loadSavedBuilds();
 let currentConfig = structuredClone(DEFAULT_CONFIG);
 
-function loadSavedBuilds() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+function showToast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-function persistSavedBuilds() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBuilds));
+function downloadFile(filename, content, mime = "text/plain") {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
-function populateColorSelects() {
-  const entries = Object.entries(COLOR_PROFILES);
-  for (const selId of ["flatSlot", "yiSlot"]) {
-    const sel = $(selId);
+// --- Populate Static Select Options ---
+function initDropdowns() {
+  // Color profiles
+  for (const id of ["flatSlot", "yiSlot"]) {
+    const sel = $(id);
     sel.innerHTML = "";
-    for (const [id, p] of entries) {
+    for (const [key, prof] of Object.entries(COLOR_PROFILES)) {
       const opt = document.createElement("option");
-      opt.value = id;
-      opt.textContent = p.name;
+      opt.value = key;
+      opt.textContent = prof.name;
+      sel.appendChild(opt);
+    }
+  }
+
+  // Per-ISO-Band TNR selects
+  for (const id of [
+    "tnr_luma_low", "tnr_chroma_low",
+    "tnr_luma_mid", "tnr_chroma_mid",
+    "tnr_luma_hi", "tnr_chroma_hi",
+  ]) {
+    const sel = $(id);
+    sel.innerHTML = "";
+    for (const lvl of TNR_LEVELS) {
+      const opt = document.createElement("option");
+      opt.value = lvl.value;
+      opt.textContent = lvl.label;
+      sel.appendChild(opt);
+    }
+  }
+
+  // 24-cell Bitrates + GOP Grid
+  const grid = $("bitratesGrid");
+  grid.innerHTML = "";
+  const combinedOptions = [];
+  for (const [tKey, tObj] of Object.entries(BITRATE_TIERS)) {
+    for (const [gKey, gObj] of Object.entries(GOP_MODES)) {
+      combinedOptions.push({
+        value: `${tKey}:${gKey}`,
+        label: `${tObj.label} ${gObj.label}`,
+      });
+    }
+  }
+
+  for (const [qKey, qLabel] of [["high", "High"], ["medium", "Medium"], ["low", "Low"]]) {
+    const col = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "band-title";
+    title.textContent = qLabel;
+    col.appendChild(title);
+
+    for (const row of RES_ROWS) {
+      const rowEl = document.createElement("div");
+      rowEl.className = "ctrl-row";
+      const lbl = document.createElement("span");
+      lbl.className = "ctrl-label";
+      lbl.textContent = row.label;
+
+      const wrap = document.createElement("span");
+      wrap.className = "ctrl-select-wrap";
+      const sel = document.createElement("select");
+      sel.className = "ctrl-select compact";
+      sel.id = `br_${qKey}_${row.key}`;
+      for (const optDef of combinedOptions) {
+        const opt = document.createElement("option");
+        opt.value = optDef.value;
+        opt.textContent = optDef.label;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener("change", () => {
+        const [tier, gop] = sel.value.split(":");
+        currentConfig.encoder.bitrates[qKey][row.key] = { tier, gop };
+      });
+
+      wrap.appendChild(sel);
+      rowEl.appendChild(lbl);
+      rowEl.appendChild(wrap);
+      col.appendChild(rowEl);
+    }
+    grid.appendChild(col);
+  }
+
+  // HUD Trigger selects
+  for (const id of ["hudMf", "hudDesq"]) {
+    const sel = $(id);
+    sel.innerHTML = "";
+    for (const trig of HUD_TRIGGERS) {
+      const opt = document.createElement("option");
+      opt.value = trig.value;
+      opt.textContent = trig.label;
       sel.appendChild(opt);
     }
   }
 }
 
-function populateSavedSelect() {
-  const sel = $("savedSelect");
-  sel.innerHTML = "";
-  const gBuiltin = document.createElement("optgroup");
-  gBuiltin.label = "Built-In Presets";
-  BUILTIN_PRESETS.forEach((p, i) => {
-    const opt = document.createElement("option");
-    opt.value = `builtin:${i}`;
-    opt.textContent = p.name;
-    gBuiltin.appendChild(opt);
-  });
-  sel.appendChild(gBuiltin);
+// --- Prevent two HUD features from binding the same trigger ---
+function syncHudConflictState() {
+  const mfVal = $("hudMf").value;
+  const desqVal = $("hudDesq").value;
 
-  if (savedBuilds.length) {
-    const gUser = document.createElement("optgroup");
-    gUser.label = "My Saved Builds";
-    savedBuilds.forEach((p, i) => {
-      const opt = document.createElement("option");
-      opt.value = `user:${i}`;
-      opt.textContent = p.name;
-      gUser.appendChild(opt);
-    });
-    sel.appendChild(gUser);
+  for (const opt of $("hudMf").options) {
+    opt.disabled = opt.value !== "off" && opt.value === desqVal;
+  }
+  for (const opt of $("hudDesq").options) {
+    opt.disabled = opt.value !== "off" && opt.value === mfVal;
   }
 }
 
-function renderBitrateOverrides() {
-  const tbody = $("bitrateOverridesBody");
-  tbody.innerHTML = "";
-  const preset = currentConfig.encoding.bitratePreset;
-  for (const g of BITRATE_GROUPS) {
-    const base = preset === "balanced" ? g.balanced : g.cineyi;
-    const ov = currentConfig.encoding.bitrateOverrides?.[g.key] || {};
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td>${g.label}</td>
-      <td><input type="number" min="10" max="200" placeholder="${base[0]}" value="${ov.hm ?? ""}" data-br-key="${g.key}" data-br-col="hm" /></td>
-      <td><input type="number" min="10" max="200" placeholder="${base[1]}" value="${ov.lo ?? ""}" data-br-key="${g.key}" data-br-col="lo" /></td>
-    `;
-    tbody.appendChild(tr);
-  }
-  tbody.querySelectorAll("input").forEach(inp => {
-    inp.addEventListener("input", () => {
-      const key = inp.dataset.brKey, col = inp.dataset.brCol;
-      if (!currentConfig.encoding.bitrateOverrides) currentConfig.encoding.bitrateOverrides = {};
-      if (!currentConfig.encoding.bitrateOverrides[key]) currentConfig.encoding.bitrateOverrides[key] = {};
-      if (inp.value === "") {
-        delete currentConfig.encoding.bitrateOverrides[key][col];
-      } else {
-        currentConfig.encoding.bitrateOverrides[key][col] = Number(inp.value);
-      }
-      updatePreview();
-    });
-  });
-}
-
-function syncUiFromConfig() {
-  $("buildName").value = currentConfig.name || "";
+// --- Sync UI <-> Config ---
+function applyConfigToUi(cfg) {
+  currentConfig = structuredClone(cfg);
+  $("projectName").value = currentConfig.name || "CineYi Custom";
   $("flatSlot").value = currentConfig.color.flatSlot;
   $("yiSlot").value = currentConfig.color.yiSlot;
+  $("adaptiveGain").value = currentConfig.audio.adaptiveGain ? "on" : "off";
+  $("audioEq").value = currentConfig.audio.audioEq ? "on" : "off";
 
-  $("lumaTnr").value = currentConfig.nr.lumaTnr;
-  $("chromaTnr").value = currentConfig.nr.chromaTnr;
-  $("spatialNr").value = currentConfig.nr.spatialNr;
-  $("sharpening").value = currentConfig.nr.sharpening;
-  updateNrLabels();
+  $("sharpening").value = currentConfig.details.sharpening ? "on" : "off";
+  $("spatialNr").value = currentConfig.details.spatialNr ? "on" : "off";
+  $("tnr_luma_low").value = currentConfig.details.iso100_400.lumaTnr;
+  $("tnr_chroma_low").value = currentConfig.details.iso100_400.chromaTnr;
+  $("tnr_luma_mid").value = currentConfig.details.iso800_1600.lumaTnr;
+  $("tnr_chroma_mid").value = currentConfig.details.iso800_1600.chromaTnr;
+  $("tnr_luma_hi").value = currentConfig.details.iso3200_plus.lumaTnr;
+  $("tnr_chroma_hi").value = currentConfig.details.iso3200_plus.chromaTnr;
 
-  $("bitratePreset").value = currentConfig.encoding.bitratePreset;
-  $("gopHigh").value = currentConfig.encoding.gopHigh;
-  $("gopMed").value = currentConfig.encoding.gopMed;
-  $("gopLow").value = currentConfig.encoding.gopLow;
-  $("trueIntegerFps").checked = !!currentConfig.encoding.trueIntegerFps;
-
-  $("doubleTap1to1").checked = !!currentConfig.hardware.doubleTap1to1;
-  $("lcdDesqueeze").checked = !!currentConfig.hardware.lcdDesqueeze;
-  $("vfMode").value = currentConfig.hardware.vfMode;
-
+  $("videoCodec").value = currentConfig.encoder.videoCodec;
+  $("bitDepth").value = String(currentConfig.encoder.bitDepth);
+  $("bitDepth").disabled = currentConfig.encoder.videoCodec === "h264";
+  $("framerate").value = currentConfig.encoder.framerate;
   $("audioCodec").value = currentConfig.audio.codec;
   $("audioBitrate").value = String(currentConfig.audio.bitrateKbps);
-  $("audioEqBypass").checked = !!currentConfig.audio.eqBypass;
-  $("audioFixedPga").checked = !!currentConfig.audio.fixedPga;
 
-  renderBitrateOverrides();
-  updatePreview();
-}
-
-function updateNrLabels() {
-  $("lblLumaTnr").textContent = LUMA_LABELS[currentConfig.nr.lumaTnr];
-  $("lblChromaTnr").textContent = CHROMA_LABELS[currentConfig.nr.chromaTnr];
-  $("lblSpatialNr").textContent = ONOFF_LABELS[currentConfig.nr.spatialNr];
-  $("lblSharpening").textContent = ONOFF_LABELS[currentConfig.nr.sharpening];
-}
-
-function readUiToConfig() {
-  currentConfig.name = $("buildName").value.trim() || "Custom CineYi Build";
-  currentConfig.color.flatSlot = $("flatSlot").value;
-  currentConfig.color.yiSlot = $("yiSlot").value;
-
-  currentConfig.nr.lumaTnr = Number($("lumaTnr").value);
-  currentConfig.nr.chromaTnr = Number($("chromaTnr").value);
-  currentConfig.nr.spatialNr = Number($("spatialNr").value);
-  currentConfig.nr.sharpening = Number($("sharpening").value);
-  updateNrLabels();
-
-  currentConfig.encoding.bitratePreset = $("bitratePreset").value;
-  currentConfig.encoding.gopHigh = Number($("gopHigh").value) || 1;
-  currentConfig.encoding.gopMed = Number($("gopMed").value) || 8;
-  currentConfig.encoding.gopLow = Number($("gopLow").value) || 24;
-  currentConfig.encoding.trueIntegerFps = $("trueIntegerFps").checked;
-
-  currentConfig.hardware.doubleTap1to1 = $("doubleTap1to1").checked;
-  currentConfig.hardware.lcdDesqueeze = $("lcdDesqueeze").checked;
-  currentConfig.hardware.vfMode = $("vfMode").value;
-
-  currentConfig.audio.codec = $("audioCodec").value;
-  currentConfig.audio.bitrateKbps = Number($("audioBitrate").value);
-  currentConfig.audio.eqBypass = $("audioEqBypass").checked;
-  currentConfig.audio.fixedPga = $("audioFixedPga").checked;
-
-  updatePreview();
-}
-
-function updatePreview() {
-  const ash = generateAutoexecAsh(currentConfig);
-  const lines = ash.trim().split("\n");
-  $("ashStats").textContent = `${lines.length} commands · ${ash.length} bytes`;
-  $("ashPreview").textContent = lines.slice(0, 40).join("\n") + (lines.length > 40 ? `\n... (${lines.length - 40} more lines)` : "");
-}
-
-function downloadText(filename, text) {
-  const blob = new Blob([text], { type: "text/plain" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-function setStatus(msg) {
-  $("statusMsg").textContent = msg;
-  setTimeout(() => { if ($("statusMsg").textContent === msg) $("statusMsg").textContent = ""; }, 3000);
-}
-
-// --- Event Wiring ---
-populateColorSelects();
-populateSavedSelect();
-syncUiFromConfig();
-
-for (const id of [
-  "buildName", "flatSlot", "yiSlot", "lumaTnr", "chromaTnr", "spatialNr", "sharpening",
-  "bitratePreset", "gopHigh", "gopMed", "gopLow", "trueIntegerFps",
-  "doubleTap1to1", "lcdDesqueeze", "vfMode", "audioCodec", "audioBitrate", "audioEqBypass", "audioFixedPga",
-]) {
-  $(id).addEventListener("input", () => {
-    readUiToConfig();
-    if (id === "bitratePreset") renderBitrateOverrides();
-  });
-}
-
-document.querySelectorAll("[data-nr-preset]").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const p = btn.dataset.nrPreset;
-    if (p === "zero") currentConfig.nr = { lumaTnr: 0, chromaTnr: 0, spatialNr: 0, sharpening: 0 };
-    if (p === "chroma1600") currentConfig.nr = { lumaTnr: 0, chromaTnr: 2, spatialNr: 0, sharpening: 0 };
-    if (p === "stock") currentConfig.nr = { lumaTnr: 3, chromaTnr: 1, spatialNr: 1, sharpening: 1 };
-    syncUiFromConfig();
-  });
-});
-
-$("savedSelect").addEventListener("change", () => {
-  const [kind, idxStr] = $("savedSelect").value.split(":");
-  const idx = Number(idxStr);
-  const src = kind === "builtin" ? BUILTIN_PRESETS[idx] : savedBuilds[idx];
-  if (src) {
-    currentConfig = structuredClone(src);
-    syncUiFromConfig();
+  for (const qKey of ["high", "medium", "low"]) {
+    for (const row of RES_ROWS) {
+      const cell = currentConfig.encoder.bitrates[qKey][row.key];
+      $(`br_${qKey}_${row.key}`).value = `${cell.tier}:${cell.gop}`;
+    }
   }
-});
 
-$("btnSaveBuild").addEventListener("click", () => {
-  readUiToConfig();
-  const existingIdx = savedBuilds.findIndex(b => b.name === currentConfig.name);
-  if (existingIdx >= 0) savedBuilds[existingIdx] = structuredClone(currentConfig);
-  else savedBuilds.push(structuredClone(currentConfig));
-  persistSavedBuilds();
-  populateSavedSelect();
-  setStatus(`Saved "${currentConfig.name}"`);
-});
+  $("hudMf").value = currentConfig.hud.mfAssistant;
+  $("hudDesq").value = currentConfig.hud.desqueeze133;
+  $("hudWifi").value = currentConfig.hud.wifiPreview;
+  syncHudConflictState();
+}
 
-$("btnDeleteBuild").addEventListener("click", () => {
-  const [kind, idxStr] = $("savedSelect").value.split(":");
-  if (kind !== "user") { setStatus("Built-in presets cannot be deleted."); return; }
-  savedBuilds.splice(Number(idxStr), 1);
-  persistSavedBuilds();
-  populateSavedSelect();
-  setStatus("Deleted saved build.");
-});
+function bindEvents() {
+  $("projectName").addEventListener("input", (e) => { currentConfig.name = e.target.value; });
+  $("flatSlot").addEventListener("change", (e) => { currentConfig.color.flatSlot = e.target.value; });
+  $("yiSlot").addEventListener("change", (e) => { currentConfig.color.yiSlot = e.target.value; });
+  $("adaptiveGain").addEventListener("change", (e) => { currentConfig.audio.adaptiveGain = e.target.value === "on"; });
+  $("audioEq").addEventListener("change", (e) => { currentConfig.audio.audioEq = e.target.value === "on"; });
 
-$("btnExportJson").addEventListener("click", () => {
-  readUiToConfig();
-  const slug = currentConfig.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "cineyi_config";
-  downloadText(`${slug}.json`, JSON.stringify(currentConfig, null, 2) + "\n");
-});
+  $("sharpening").addEventListener("change", (e) => { currentConfig.details.sharpening = e.target.value === "on"; });
+  $("spatialNr").addEventListener("change", (e) => { currentConfig.details.spatialNr = e.target.value === "on"; });
+  $("tnr_luma_low").addEventListener("change", (e) => { currentConfig.details.iso100_400.lumaTnr = e.target.value; });
+  $("tnr_chroma_low").addEventListener("change", (e) => { currentConfig.details.iso100_400.chromaTnr = e.target.value; });
+  $("tnr_luma_mid").addEventListener("change", (e) => { currentConfig.details.iso800_1600.lumaTnr = e.target.value; });
+  $("tnr_chroma_mid").addEventListener("change", (e) => { currentConfig.details.iso800_1600.chromaTnr = e.target.value; });
+  $("tnr_luma_hi").addEventListener("change", (e) => { currentConfig.details.iso3200_plus.lumaTnr = e.target.value; });
+  $("tnr_chroma_hi").addEventListener("change", (e) => { currentConfig.details.iso3200_plus.chromaTnr = e.target.value; });
 
-$("btnImportJson").addEventListener("click", () => $("fileImportJson").click());
-$("fileImportJson").addEventListener("change", async e => {
-  const file = e.target.files?.[0];
-  if (!file) return;
+  $("videoCodec").addEventListener("change", (e) => {
+    currentConfig.encoder.videoCodec = e.target.value;
+    if (e.target.value === "h264") {
+      currentConfig.encoder.bitDepth = 8;
+      $("bitDepth").value = "8";
+      $("bitDepth").disabled = true;
+    } else {
+      $("bitDepth").disabled = false;
+    }
+  });
+  $("bitDepth").addEventListener("change", (e) => { currentConfig.encoder.bitDepth = Number(e.target.value); });
+  $("framerate").addEventListener("change", (e) => { currentConfig.encoder.framerate = e.target.value; });
+  $("audioBitrate").addEventListener("change", (e) => { currentConfig.audio.bitrateKbps = Number(e.target.value); });
+
+  $("hudMf").addEventListener("change", (e) => {
+    currentConfig.hud.mfAssistant = e.target.value;
+    syncHudConflictState();
+  });
+  $("hudDesq").addEventListener("change", (e) => {
+    currentConfig.hud.desqueeze133 = e.target.value;
+    syncHudConflictState();
+  });
+  $("hudWifi").addEventListener("change", (e) => { currentConfig.hud.wifiPreview = e.target.value; });
+
+  // Download autoexec.ash
+  $("btnDownloadAsh").addEventListener("click", () => {
+    const ash = generateCineYiAsh(currentConfig);
+    downloadFile("autoexec.ash", ash);
+    showToast(`Downloaded autoexec.ash (${ash.trim().split("\n").length} commands)`);
+  });
+
+  // Modal open/close
+  $("btnOpenModal").addEventListener("click", () => {
+    renderModalLists();
+    $("projectModal").classList.add("open");
+  });
+  $("btnCloseModal").addEventListener("click", () => $("projectModal").classList.remove("open"));
+  $("projectModal").addEventListener("click", (e) => {
+    if (e.target === $("projectModal")) $("projectModal").classList.remove("open");
+  });
+
+  // Save to Browser
+  $("btnSaveBrowser").addEventListener("click", () => {
+    const list = loadSavedBuilds();
+    const name = (currentConfig.name || "Untitled Build").trim();
+    const idx = list.findIndex((b) => b.name === name);
+    const copy = structuredClone(currentConfig);
+    copy.name = name;
+    if (idx >= 0) list[idx] = copy;
+    else list.unshift(copy);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    renderModalLists();
+    showToast(`Saved "${name}"`);
+  });
+
+  // Export .json
+  $("btnExportJson").addEventListener("click", () => {
+    const slug = (currentConfig.name || "cineyi_project").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    downloadFile(`${slug}.json`, JSON.stringify(currentConfig, null, 2), "application/json");
+    showToast(`Exported ${slug}.json`);
+  });
+
+  // Import .json
+  $("btnImportJson").addEventListener("click", () => $("fileImportJson").click());
+  $("fileImportJson").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      applyConfigToUi(parsed);
+      $("projectModal").classList.remove("open");
+      showToast(`Loaded "${parsed.name || file.name}"`);
+    } catch {
+      showToast("Invalid CineYi .json file");
+    }
+    e.target.value = "";
+  });
+}
+
+function loadSavedBuilds() {
   try {
-    const parsed = JSON.parse(await file.text());
-    currentConfig = {
-      ...structuredClone(DEFAULT_CONFIG),
-      ...parsed,
-      color: { ...DEFAULT_CONFIG.color, ...(parsed.color || {}) },
-      nr: { ...DEFAULT_CONFIG.nr, ...(parsed.nr || {}) },
-      encoding: { ...DEFAULT_CONFIG.encoding, ...(parsed.encoding || {}) },
-      hardware: { ...DEFAULT_CONFIG.hardware, ...(parsed.hardware || {}) },
-      audio: { ...DEFAULT_CONFIG.audio, ...(parsed.audio || {}) },
-    };
-    syncUiFromConfig();
-    setStatus(`Imported "${currentConfig.name}"`);
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
   } catch {
-    setStatus("Invalid .json config file.");
+    return [];
   }
-  e.target.value = "";
-});
+}
 
-$("btnDownloadAsh").addEventListener("click", () => {
-  readUiToConfig();
-  downloadText("autoexec.ash", generateAutoexecAsh(currentConfig));
-});
+function renderModalLists() {
+  const premade = $("premadeList");
+  premade.innerHTML = "";
+  for (const preset of BUILTIN_PRESETS) {
+    const row = document.createElement("div");
+    row.className = "preset-item";
+    row.innerHTML = `
+      <div>
+        <div class="preset-item-title">${preset.name}</div>
+        <div class="preset-item-sub">${COLOR_PROFILES[preset.color.flatSlot]?.name} + ${COLOR_PROFILES[preset.color.yiSlot]?.name}</div>
+      </div>
+      <div class="preset-actions">
+        <button class="mini-btn" type="button">Load</button>
+      </div>
+    `;
+    row.querySelector("button").addEventListener("click", () => {
+      applyConfigToUi(preset);
+      $("projectModal").classList.remove("open");
+      showToast(`Loaded "${preset.name}"`);
+    });
+    premade.appendChild(row);
+  }
 
-$("btnDownloadUvc").addEventListener("click", () => {
-  downloadText("autoexec.ash", generateUvcAsh());
-});
+  // Non-editable Premade UVC Webcam
+  const uvcRow = document.createElement("div");
+  uvcRow.className = "preset-item";
+  uvcRow.innerHTML = `
+    <div>
+      <div class="preset-item-title">UVC Webcam Mode (Premade)</div>
+      <div class="preset-item-sub">Non-editable · switches Yi 4K+ to USB Webcam mode</div>
+    </div>
+    <div class="preset-actions">
+      <button class="mini-btn ghost" type="button">Download .ash</button>
+    </div>
+  `;
+  uvcRow.querySelector("button").addEventListener("click", () => {
+    downloadFile("autoexec.ash", generateUvcAsh());
+    showToast("Downloaded UVC Webcam autoexec.ash");
+  });
+  premade.appendChild(uvcRow);
+
+  // Saved Browser Builds
+  const saved = $("savedList");
+  const builds = loadSavedBuilds();
+  saved.innerHTML = "";
+  if (!builds.length) {
+    saved.innerHTML = `<div class="preset-item-sub" style="padding:4px 0;">No saved builds yet.</div>`;
+    return;
+  }
+  builds.forEach((b, idx) => {
+    const row = document.createElement("div");
+    row.className = "preset-item";
+    row.innerHTML = `
+      <div>
+        <div class="preset-item-title">${b.name}</div>
+        <div class="preset-item-sub">${COLOR_PROFILES[b.color?.flatSlot]?.name || "Custom"}</div>
+      </div>
+      <div class="preset-actions">
+        <button class="mini-btn" data-act="load" type="button">Load</button>
+        <button class="mini-btn ghost" data-act="del" type="button">Delete</button>
+      </div>
+    `;
+    row.querySelector('[data-act="load"]').addEventListener("click", () => {
+      applyConfigToUi(b);
+      $("projectModal").classList.remove("open");
+      showToast(`Loaded "${b.name}"`);
+    });
+    row.querySelector('[data-act="del"]').addEventListener("click", () => {
+      builds.splice(idx, 1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(builds));
+      renderModalLists();
+    });
+    saved.appendChild(row);
+  });
+}
+
+initDropdowns();
+bindEvents();
+applyConfigToUi(DEFAULT_CONFIG);
