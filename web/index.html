@@ -235,47 +235,44 @@
 
     /* --- Sections --- */
     .section {
-      margin-bottom: 64px;
+      margin-bottom: 40px;
     }
     .section-title {
       font-size: 28px;
       font-weight: 400;
       letter-spacing: -0.02em;
-      margin-bottom: 24px;
     }
     .sub-title {
       font-size: 16px;
       font-weight: 400;
       color: var(--text);
-      margin-bottom: 14px;
     }
     .band-title {
       font-size: 14px;
       font-weight: 400;
       color: var(--text);
-      margin-bottom: 12px;
     }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 28px 32px;
-      margin-bottom: 36px;
+      gap: 10px 20px;
+      margin-bottom: 20px;
     }
     .grid-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 24px 28px;
+      gap: 10px 20px;
     }
 
     /* --- Control Row (Label left, crisp light select right, 1px bottom line) --- */
     .ctrl-row {
       display: flex;
-      align-items: center;
+      align-items: end;
       justify-content: space-between;
       gap: 12px;
       border-bottom: 1px solid var(--border);
-      padding: 6px 0 4px;
-      min-height: 32px;
+      padding: 6px 0 0px;
+      min-height: 30px;
     }
     .ctrl-label {
       font-size: 13px;
@@ -706,7 +703,7 @@
       <h3 class="sub-title">Bitrates</h3>
       <div id="bitratesGrid" class="grid-3"></div>
       <p class="legend">
-        Max (190Mbps / 200Mbps 2.7K OG), High (175Mbps), Medium (120Mbps), Low (100Mbps), LQ (75Mbps), Proxy (50Mbps)<br />
+        Max (190Mbps), High (175Mbps), Medium (120Mbps), Low (100Mbps), LQ (75Mbps), Proxy (50Mbps)<br />
         ALL-I (N=1), Short GOP (N=8), Long GOP (N=24)
       </p>
     </section>

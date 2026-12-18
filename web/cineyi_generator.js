@@ -7,12 +7,12 @@
 export const SCHEMA_VERSION = 2;
 
 export const BITRATE_TIERS = {
-  max:    { label: "Max",    mbps: 190, ogMbps: 200 },
-  high:   { label: "High",   mbps: 175, ogMbps: 175 },
-  medium: { label: "Medium", mbps: 120, ogMbps: 120 },
-  low:    { label: "Low",    mbps: 100, ogMbps: 100 },
-  lq:     { label: "LQ",     mbps: 75,  ogMbps: 75  },
-  proxy:  { label: "Proxy",  mbps: 50,  ogMbps: 50  },
+  max:    { label: "Max",    mbps: 190 },
+  high:   { label: "High",   mbps: 175 },
+  medium: { label: "Medium", mbps: 120 },
+  low:    { label: "Low",    mbps: 100 },
+  lq:     { label: "LQ",     mbps: 75  },
+  proxy:  { label: "Proxy",  mbps: 50  },
 };
 
 export const GOP_MODES = {
@@ -357,9 +357,8 @@ export function generateCineYiAsh(userConfig = {}) {
     const hiCell = cfg.encoder.bitrates.high[row.key];
     const mdCell = cfg.encoder.bitrates.medium[row.key];
     const loCell = cfg.encoder.bitrates.low[row.key];
-    const isOgRow = row.key === "2.7k";
-    const hiMbps = isOgRow ? (BITRATE_TIERS[hiCell.tier]?.ogMbps ?? 200) : (BITRATE_TIERS[hiCell.tier]?.mbps ?? 190);
-    const mdMbps = isOgRow ? (BITRATE_TIERS[mdCell.tier]?.ogMbps ?? 200) : (BITRATE_TIERS[mdCell.tier]?.mbps ?? 190);
+    const hiMbps = BITRATE_TIERS[hiCell.tier]?.mbps ?? 190;
+    const mdMbps = BITRATE_TIERS[mdCell.tier]?.mbps ?? 190;
     const loMbps = BITRATE_TIERS[loCell.tier]?.mbps ?? 75;
     for (const id of row.ids) {
       const base = 0x00ab9c84 + id * 0x30;
