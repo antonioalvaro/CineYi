@@ -132,6 +132,11 @@ const MAT_REC2020_TO_P3 = [
   -0.0653, 1.0758, -0.0105,
   0.0028, -0.0196, 1.0168,
 ];
+const MAT_REC2020_TO_SGAMUT3CINE = [
+  0.9037,  0.0725,  0.0238,
+  -0.0772, 1.0457,  0.0315,
+  0.0156,  0.0680,  0.9164,
+];
 
 function mulMat3(a, b) {
   const out = new Array(9).fill(0);
@@ -147,9 +152,10 @@ function mulMat3(a, b) {
   return out;
 }
 
-const MAT_IMX_TO_709  = mulMat3(MAT_REC2020_TO_709, MAT_IMX_TO_REC2020);
-const MAT_IMX_TO_P3   = mulMat3(MAT_REC2020_TO_P3, MAT_IMX_TO_REC2020);
-const MAT_IMX_TO_MONO = [275, 709, 40, 275, 709, 40, 275, 709, 40];
+const MAT_IMX_TO_709         = mulMat3(MAT_REC2020_TO_709, MAT_IMX_TO_REC2020);
+const MAT_IMX_TO_P3          = mulMat3(MAT_REC2020_TO_P3, MAT_IMX_TO_REC2020);
+const MAT_IMX_TO_SGAMUT3CINE = mulMat3(MAT_REC2020_TO_SGAMUT3CINE, MAT_IMX_TO_REC2020);
+const MAT_IMX_TO_MONO        = [275, 709, 40, 275, 709, 40, 275, 709, 40];
 
 function appleLogFwd(R) {
   const R0 = -0.05641088, Rt = 0.01, cAL = 47.28711236;
@@ -194,7 +200,7 @@ export const COLOR_PROFILES = {
   hlg_2020:      { name: "HLG / Rec. 2020",         gamut: "Rec.2020", fn: hlgFwd,          mat: MAT_IMX_TO_REC2020, yuv: "bt2020", chromaRolloff: false },
   cineon_p3:     { name: "Cineon Log / P3-D65",     gamut: "P3-D65",   fn: cineonFwd,       mat: MAT_IMX_TO_P3,      yuv: "bt709",  chromaRolloff: true  },
   cineon_2020:   { name: "Cineon Log / Rec.2020",   gamut: "Rec.2020", fn: cineonFwd,       mat: MAT_IMX_TO_REC2020, yuv: "bt2020", chromaRolloff: true  },
-  slog3_2020:    { name: "S-Log3 / Rec.2020",       gamut: "Rec.2020", fn: slog3Fwd,        mat: MAT_IMX_TO_REC2020, yuv: "bt2020", chromaRolloff: true  },
+  slog3_sgamut3cine: { name: "S-Log3 / S-Gamut3.Cine", gamut: "S-Gamut3.Cine", fn: slog3Fwd, mat: MAT_IMX_TO_SGAMUT3CINE, yuv: "bt2020", chromaRolloff: true },
   rec709_filmic: { name: "Rec.709 Filmic",          gamut: "Rec.709",  fn: rec709FilmicFwd, mat: MAT_IMX_TO_709,     yuv: "bt709",  chromaRolloff: false },
   p3_filmic:     { name: "P3-D65 Filmic",           gamut: "P3-D65",   fn: rec709FilmicFwd, mat: MAT_IMX_TO_P3,      yuv: "bt709",  chromaRolloff: false },
   bw_trix:       { name: "B&W Tri-X 400",           gamut: "Mono",     fn: bwTrixFwd,       mat: MAT_IMX_TO_MONO,    yuv: "bt709",  chromaRolloff: false },
